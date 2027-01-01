@@ -1,3 +1,6 @@
 # Install after uv sync --locked, in both the API and worker environments.
 redis>=5.3.1,<6
 celery[redis]>=5.5,<6
+Brotli>=1.2.0,<2
+opentelemetry-sdk>=1.46.2,<2
+opentelemetry-exporter-otlp-proto-http>=1.46.2,<2

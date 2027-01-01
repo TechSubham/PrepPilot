@@ -14,6 +14,7 @@ from pydantic import Field
 from sqlalchemy import select
 
 from .analyzer import StrictModel
+from .paging import Pagination
 from .auth import CurrentUser, require_app_header
 from .db import DB, Answer, Evaluation, Interview, Question, Roadmap, SkillScore
 from .interview import GUARD, WEAK_TOPIC, ask_model
@@ -74,7 +75,7 @@ def today_plan(plan, now):
 
 
 @router.get("")
-def overview(user: CurrentUser, db: DB, timezone: str = "UTC"):
+def overview(user: CurrentUser, db: DB, page: Pagination, timezone: str = "UTC"):
     try:
         now = datetime.now(ZoneInfo(timezone))
     except (ValueError, ZoneInfoNotFoundError):
@@ -87,11 +88,13 @@ def overview(user: CurrentUser, db: DB, timezone: str = "UTC"):
         .limit(1)
     )
     # Do not fetch interview setup, which may contain repository excerpts.
-    history = db.execute(
-        select(Interview.id, Interview.title, Interview.created_at, Interview.report)
+    history = page.fetch(
+        db,
+        select(Interview.id, Interview.title, Interview.created_at,
+               Interview.report["overall"].as_integer().label("overall"))
         .where(Interview.user_id == user.id, Interview.setup.is_not(None))
-        .order_by(Interview.created_at.desc(), Interview.id.desc())
-        .limit(20)
+        .order_by(Interview.created_at.desc(), Interview.id.desc()),
+        rows=True,
     )
     return dict(
         overall=trend[-1]["score"] if trend else None,
@@ -100,7 +103,7 @@ def overview(user: CurrentUser, db: DB, timezone: str = "UTC"):
         today=today_plan(plan, now),
         history=[
             dict(id=row.id, title=row.title, at=utc(row.created_at),
-                 score=row.report["overall"] if row.report else None)
+                 score=row.overall)
             for row in history
         ],
     )

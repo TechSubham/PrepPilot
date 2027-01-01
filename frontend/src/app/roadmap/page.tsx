@@ -12,7 +12,8 @@ import {
   Flag,
   LoaderCircle,
 } from "lucide-react";
-import { Workspace, Loading, Meter } from "@/components/workspace-header";
+import { Skeleton } from "@/components/feed";
+import { Workspace, Meter } from "@/components/workspace-header";
 import { Button } from "@/components/ui/button";
 import { request, ApiError, errorMessage } from "@/lib/account";
 
@@ -86,9 +87,10 @@ export default function RoadmapPage() {
     };
   }, []);
 
-  async function update(action: string, body?: unknown) {
+  async function update(action: string, body?: unknown, optimistic?: Plan) {
     if (!plan || busy) return;
     setBusy(true);
+    if (optimistic) setPlan(optimistic);
     setError("");
     try {
       let id = plan.id;
@@ -110,6 +112,7 @@ export default function RoadmapPage() {
       setPlan(data);
       setChoices({});
     } catch (err) {
+      if (optimistic) setPlan(plan);
       failed(err);
     } finally {
       setBusy(false);
@@ -127,7 +130,7 @@ export default function RoadmapPage() {
   const stage = !plan ? 0 : index >= 0 ? 1 : !plan.schedule.length ? 2 : 3;
   return (
     <Workspace current="/roadmap" title="Roadmap">
-      {!plan && !error && <Loading>Loading your analyses…</Loading>}
+      {!plan && !error && <Skeleton label="Loading your analyses…" />}
       {((!plan && error) || plan) && (
         <div className="space-y-5">
           <section className="route-banner enter">
@@ -364,10 +367,22 @@ export default function RoadmapPage() {
                                 disabled={busy}
                                 checked={topic.completed}
                                 onChange={(e) =>
-                                  update("progress", {
-                                    index: i,
-                                    completed: e.target.checked,
-                                  })
+                                  update(
+                                    "progress",
+                                    { index: i, completed: e.target.checked },
+                                    {
+                                      ...plan,
+                                      schedule: plan.schedule.map(
+                                        (item, index) =>
+                                          index === i
+                                            ? {
+                                                ...item,
+                                                completed: e.target.checked,
+                                              }
+                                            : item,
+                                      ),
+                                    },
+                                  )
                                 }
                               />
                               <span className="grow">

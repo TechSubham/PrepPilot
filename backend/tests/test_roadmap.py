@@ -59,7 +59,10 @@ def test_diagnostic_to_roadmap(tmp_path, monkeypatch):
             db.commit()
         initial = c.get("/roadmap").json()
         assert [s["matched"] for s in initial["skills"]] == [True, False, True]
-        path = "/roadmap/" + c.post("/roadmap").json()["id"]
+        headers = {"Idempotency-Key": "practice-plan"}
+        created = c.post("/roadmap", headers=headers).json()
+        assert c.post("/roadmap", headers=headers).json() == created
+        path = "/roadmap/" + created["id"]
         budget = {"days": 4, "minutes": 47}
         assert c.post(path + "/schedule", json=budget).status_code == 409
         for i, answers in enumerate([[0, 1, 2], [-1, -1, 2], [0, 1, 3]]):

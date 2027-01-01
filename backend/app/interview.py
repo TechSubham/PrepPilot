@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session
 
 from .analyzer import StrictModel, generate
 from .github_client import read_repository
+from .paging import Pagination
+from .receipts import Submission
 from .auth import CurrentUser, require_app_header
 from .db import (
     DB,
@@ -520,13 +522,14 @@ def view(db, interview, agents) -> dict:
 
 
 @router.get("")
-def overview(user: CurrentUser, db: DB):
-    rows = db.scalars(
-        select(Interview)
+def overview(user: CurrentUser, db: DB, page: Pagination):
+    rows = page.fetch(
+        db, select(Interview.id, Interview.title, Interview.created_at, Interview.ended_at,
+                   Interview.setup["questions"].as_integer().label("total"),
+                   Interview.report["overall"].as_integer().label("overall"))
         .where(Interview.user_id == user.id, Interview.setup.is_not(None))
-        .order_by(Interview.created_at.desc())
-        .limit(20)
-    ).all()
+        .order_by(Interview.created_at.desc(), Interview.id.desc()), rows=True,
+    )
     answered = dict(
         db.execute(
             select(Question.interview_id, func.count(Answer.id))
@@ -546,9 +549,9 @@ def overview(user: CurrentUser, db: DB):
                 "id": row.id,
                 "title": row.title,
                 "created_at": row.created_at,
-                "overall": row.report["overall"] if row.report else None,
+                "overall": row.overall,
                 "completed": row.ended_at is not None,
-                "total": row.setup["questions"],
+                "total": row.total,
                 "answered": answered.get(row.id, 0),
             }
             for row in rows
@@ -559,6 +562,9 @@ def overview(user: CurrentUser, db: DB):
 @router.post("", status_code=201)
 def start(data: Setup, request: Request, user: CurrentUser, db: DB):
     uid = user.id
+    submission = Submission(request, uid, "interview", data)
+    if previous := submission.previous(db):
+        return view(db, owned(db, uid, previous), request.app.state.interviews)
     setup = {**data.model_dump(), "context": context_for(db, uid, data)}
     earlier = earlier_questions(db, uid)
     db.rollback()  # Release the connection during generation.
@@ -578,6 +584,7 @@ def start(data: Setup, request: Request, user: CurrentUser, db: DB):
     )
     db.add(interview)
     db.flush()
+    submission.save(db, interview.id)
     db.add(new_question(interview.id, 0, data.difficulty, "opening", item))
     db.commit()
     agents = request.app.state.interviews

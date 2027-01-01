@@ -1078,3 +1078,55 @@
     animation: draw-chart 0.8s cubic-bezier(0.25, 0.65, 0.35, 1) both;
   }
 }
+
+.skeleton {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+.skeleton > i {
+  border-radius: 1.35rem;
+  display: block;
+  height: 7.8rem;
+  background: linear-gradient(105deg, #ede6df 30%, #f6f1eb 46%, #ede6df 62%);
+  background-size: 240% 100%;
+}
+.skeleton > i:first-of-type {
+  grid-column: 1/-1;
+  height: 14rem;
+}
+.skeleton-small {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.skeleton-small > i,
+.skeleton-small > i:first-of-type {
+  height: 2.5rem;
+  border-radius: 0.75rem;
+}
+@keyframes load-surface {
+  to {
+    background-position: -180% 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton > i {
+    animation: load-surface 1.7s linear infinite;
+  }
+}
+@media (width<48rem) {
+  .skeleton {
+    gap: 0.5rem;
+  }
+  .skeleton:not(.skeleton-small) > i:first-of-type {
+    height: 18rem;
+  }
+}
+.desk-title {
+  min-height: 2.5rem;
+}
+.rail-top img {
+  aspect-ratio: 1;
+}

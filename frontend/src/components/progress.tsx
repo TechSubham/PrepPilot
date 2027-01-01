@@ -1,4 +1,5 @@
 "use client";
+import { More, Skeleton } from "@/components/feed";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -29,9 +30,9 @@ import {
   YAxis,
 } from "recharts";
 import { Summit } from "./summit";
-import { Loading, Meter } from "./workspace-header";
+import { Meter } from "./workspace-header";
 import { Button } from "@/components/ui/button";
-import { request, errorMessage } from "@/lib/account";
+import { request, errorMessage, page, mergeRows } from "@/lib/account";
 
 type Point = { at: string; score: number };
 type Skill = {
@@ -371,6 +372,12 @@ function Today({
     if (!plan || busy) return;
     setBusy(true);
     setError("");
+    onUpdate({
+      ...plan,
+      tasks: tasks.map((t) =>
+        t.index === task.index ? { ...t, completed: !t.completed } : t,
+      ),
+    });
     try {
       const updated = await request<{ schedule: Block[] }>(
         "/roadmap/" + plan.id + "/progress",
@@ -385,6 +392,7 @@ function Today({
         })),
       });
     } catch (err) {
+      onUpdate(plan);
       setError(errorMessage(err));
     } finally {
       setBusy(false);
@@ -701,13 +709,17 @@ function Analysis({ skills }: { skills: Skill[] }) {
 export function ProgressDashboard() {
   const [data, setData] = useState<Progress | null>(null);
   const [error, setError] = useState("");
+  const [offset, setOffset] = useState(0);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    request<Progress>("/progress?timezone=" + encodeURIComponent(zone))
+    page<Progress>("/progress?timezone=" + encodeURIComponent(zone))
       .then((result) => {
-        if (active) setData(result);
+        if (active) {
+          setData(result.data);
+          setOffset(result.next);
+        }
       })
       .catch((err) => {
         if (active) setError(errorMessage(err));
@@ -737,7 +749,7 @@ export function ProgressDashboard() {
         </Button>
       </div>
     );
-  if (!data) return <Loading>Loading progress…</Loading>;
+  if (!data) return <Skeleton label="Loading progress…" />;
   return (
     <>
       <Overview data={data} />
@@ -748,7 +760,9 @@ export function ProgressDashboard() {
         <Performance data={data} />
         <Today
           plan={data.today}
-          onUpdate={(today) => setData({ ...data, today })}
+          onUpdate={(today) =>
+            setData((prev) => (prev ? { ...prev, today } : prev))
+          }
         />
       </div>
       {!!data.skills.length && <Analysis skills={data.skills} />}
@@ -784,6 +798,35 @@ export function ProgressDashboard() {
             </Link>
           ))}
         </div>
+        {!!offset && (
+          <More
+            label="Load older interviews"
+            load={async () => {
+              const result = await page<{
+                history: {
+                  id: string;
+                  title: string;
+                  created_at: string;
+                  overall: number | null;
+                }[];
+              }>("/interviews", offset);
+              const older = result.data.history.map(
+                ({ id, title, created_at, overall }) => ({
+                  id,
+                  title,
+                  at: created_at,
+                  score: overall,
+                }),
+              );
+              setData((prev) =>
+                prev
+                  ? { ...prev, history: mergeRows(prev.history, older) }
+                  : prev,
+              );
+              setOffset(result.next);
+            }}
+          />
+        )}
       </section>
     </>
   );

@@ -1,12 +1,11 @@
-from time import monotonic
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.exc import OperationalError
 
 from . import analyzer, auth, interview, progress, roadmap, study, tasks
@@ -14,8 +13,11 @@ from .agents import supervisor
 from .agents.interview_graph import InterviewGraph
 from .agents.runtime import Checkpoints
 from .config import Settings
+from .db import User
 from .jobs import queue
-from .operations import log, redis_client
+from .operations import redis_client
+from .compression import BrotliJSON
+from .telemetry import Monitor, active_tracer, latency, tracing
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -29,6 +31,17 @@ def create_app(settings: Settings) -> FastAPI:
         url, pool_pre_ping=True, connect_args=options, hide_parameters=True
     )
 
+    if engine.dialect.name == "postgresql":
+        # Transaction-local settings work with pooled connections and leave DDL alone.
+        @event.listens_for(engine, "begin")
+        def query_deadlines(conn):
+            conn.exec_driver_sql(
+                "SELECT set_config('statement_timeout', '30s', true), "
+                "set_config('lock_timeout', '5s', true)"
+            ).close()
+
+    provider = tracing(settings)
+
     @asynccontextmanager
     async def lifespan(api: FastAPI):
         yield
@@ -38,6 +51,8 @@ def create_app(settings: Settings) -> FastAPI:
             api.state.queue.close()
         checkpoints.close()
         engine.dispose()
+        if provider:
+            provider.shutdown()
 
     api = FastAPI(title="PrepPilot AI", lifespan=lifespan)
     api.state.settings = settings
@@ -47,27 +62,43 @@ def create_app(settings: Settings) -> FastAPI:
     checkpoints = Checkpoints(settings)
     api.state.interviews = InterviewGraph(engine, settings, checkpoints)
     api.state.supervisor = supervisor.Supervisor(engine, settings, checkpoints)
+    try:
+        import brotli
+    except ImportError:
+        if settings.app_env == "production":
+            raise RuntimeError("Install requirements-production.txt to enable Brotli.") from None
+    else:
+        api.add_middleware(BrotliJSON, compress=brotli.compress)
     api.add_middleware(
         CORSMiddleware,
         allow_origins=[str(origin).rstrip("/") for origin in settings.cors_origins],
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
-        allow_headers=["X-PrepPilot"],
+        allow_headers=["X-PrepPilot", "Idempotency-Key", "traceparent", "tracestate"],
+        expose_headers=["X-Next-Offset", "X-Request-ID", "Retry-After"],
         allow_credentials=True,
     )
 
-    @api.middleware("http")
-    async def prevent_caching(request: Request, call_next):
-        start = monotonic()
+    api.add_middleware(
+        Monitor, tracer=provider.get_tracer("preppilot") if provider else active_tracer.get(),
+    )
+
+    @api.get(
+        "/admin/latency",
+        dependencies=[Depends(auth.require_app_header), Depends(auth.require_admin)],
+    )
+    def metrics():
+        return latency(api.state.redis)
+
+    @api.get("/ready")
+    def ready():
         try:
-            response = await call_next(request)
-        except Exception as exc:
-            log.error("request_failed method=%s error=%s", request.method, type(exc).__name__)
-            raise
-        route = getattr(request.scope.get("route"), "path", "unknown")
-        log.info("request method=%s route=%s status=%d elapsed_ms=%.1f",
-                 request.method, route, response.status_code, (monotonic() - start) * 1000)
-        response.headers["Cache-Control"] = "no-store"
-        return response
+            with engine.connect() as conn:
+                conn.execute(select(User.role).limit(0))
+            if api.state.redis is not None:
+                api.state.redis.ping()
+        except Exception:
+            raise HTTPException(503, "Dependencies unavailable.") from None
+        return {"status": "ready"}
 
     @api.exception_handler(RequestValidationError)
     async def invalid_input(request: Request, exc: RequestValidationError):

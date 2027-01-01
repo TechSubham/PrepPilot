@@ -1,6 +1,7 @@
 "use client";
+import { More, Skeleton, useDebouncedSearch } from "@/components/feed";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   BookOpenText,
   BookOpen,
@@ -14,7 +15,7 @@ import {
 import { Workspace, Loading } from "@/components/workspace-header";
 import { ChatLayout, ChatSearch, Composer } from "@/components/chat";
 import { Button } from "@/components/ui/button";
-import { ApiError, errorMessage, request } from "@/lib/account";
+import { ApiError, errorMessage, request, page, mergeRows } from "@/lib/account";
 import { cn } from "@/lib/utils";
 
 type Material = { id: string; name: string; pages: number };
@@ -43,14 +44,17 @@ type Job = {
 async function readAnswer(
   body: object,
   update: (claims: Claim[]) => void,
+  key = crypto.randomUUID(),
 ): Promise<Reply> {
   const response = await fetch("/api/study/ask/stream", {
     method: "POST",
     cache: "no-store",
+    signal: AbortSignal.timeout(240000),
     headers: {
       "X-PrepPilot": "1",
       "Content-Type": "application/json",
       Accept: "text/event-stream",
+      "Idempotency-Key": key,
     },
     body: JSON.stringify(body),
   });
@@ -142,6 +146,10 @@ function Exchange({ turn }: { turn: Turn }) {
 }
 
 export default function Study() {
+  const [offset, setOffset] = useState(0);
+  const [earlier, setEarlier] = useState(false);
+  const replay = useRef<{ body: string; key: string } | null>(null);
+  const prepended = useRef(false);
   const [library, setLibrary] = useState<Library>({ documents: [], chats: [] });
   const [documentId, setDocumentId] = useState<string | null>(null);
   const [chatId, setChatId] = useState<string | null>(null);
@@ -149,12 +157,14 @@ export default function Study() {
   const [partial, setPartial] = useState<Turn | null>(null);
   const [search, setSearch] = useState("");
   const [dragging, setDragging] = useState(false);
-  const query = search.trim().toLowerCase();
-  const docs = library.documents.filter((d) =>
-    d.name.toLowerCase().includes(query),
+  const query = useDebouncedSearch(search);
+  const docs = useMemo(
+    () => library.documents.filter((d) => d.name.toLowerCase().includes(query)),
+    [library.documents, query],
   );
-  const chats = library.chats.filter((c) =>
-    c.title.toLowerCase().includes(query),
+  const chats = useMemo(
+    () => library.chats.filter((c) => c.title.toLowerCase().includes(query)),
+    [library.chats, query],
   );
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState("Loading library…");
@@ -166,7 +176,8 @@ export default function Study() {
   const busy = !!pending;
   const ready = library.documents.length > 0;
   const scope =
-    library.documents.find((d) => d.id === documentId)?.name ?? "All materials";
+    library.documents.find((d) => d.id === documentId)?.name ??
+    (documentId ? "Selected document" : "All materials");
 
   function fail(err: unknown) {
     if (err instanceof ApiError && err.status === 401)
@@ -177,9 +188,12 @@ export default function Study() {
   useEffect(() => {
     mounted.current = true;
     let active = true;
-    request<Library>("/study")
+    page<Library>("/study")
       .then((data) => {
-        if (active) setLibrary(data);
+        if (active) {
+          setLibrary(data.data);
+          setOffset(data.next);
+        }
       })
       .catch((err) => {
         if (active) fail(err);
@@ -193,6 +207,10 @@ export default function Study() {
     };
   }, []);
   useEffect(() => {
+    if (prepended.current) {
+      prepended.current = false;
+      return;
+    }
     if (turns.length || partial)
       end.current?.scrollIntoView({ block: "nearest" });
   }, [turns, partial]);
@@ -201,6 +219,8 @@ export default function Study() {
     setDocumentId(id);
     setChatId(null);
     setTurns([]);
+    setEarlier(false);
+    replay.current = null;
     setError("");
     setDraft("");
   }
@@ -208,10 +228,12 @@ export default function Study() {
     setPending("Loading conversation…");
     setError("");
     try {
-      const messages = await request<Turn[]>("/study/chats/" + chat.id);
+      const messages = await page<Turn[]>("/study/chats/" + chat.id);
       setDocumentId(chat.document_id);
       setChatId(chat.id);
-      setTurns(messages);
+      setTurns(messages.data);
+      setEarlier(!!messages.next);
+      replay.current = null;
       setDraft("");
     } catch (err) {
       fail(err);
@@ -281,18 +303,24 @@ export default function Study() {
     setPending("Checking your sources…");
     setError("");
     try {
+      const payload = {
+        question: draft.trim(),
+        chat_id: chatId,
+        document_id: documentId,
+        previous_turn_id: turns.at(-1)?.id,
+      };
+      const body = JSON.stringify(payload);
+      if (replay.current?.body !== body)
+        replay.current = { body, key: crypto.randomUUID() };
       const reply = await readAnswer(
-        {
-          question: draft.trim(),
-          chat_id: chatId,
-          document_id: documentId,
-          previous_turn_id: turns.at(-1)?.id,
-        },
+        payload,
         (claims) => {
           setPending("Receiving verified answer…");
           setPartial({ id: "partial", question: draft.trim(), claims });
         },
+        replay.current.key,
       );
+      replay.current = null;
       setChatId(reply.chat.id);
       setTurns((prev) => [...prev, reply.turn]);
       setDraft("");
@@ -364,7 +392,9 @@ export default function Study() {
               />
             )}
             {query && !docs.length && !chats.length && (
-              <p className="panel-copy">No matches found.</p>
+              <p className="panel-copy">
+                {offset ? "No matches in loaded items." : "No matches found."}
+              </p>
             )}
             <button
               disabled={busy || !ready}
@@ -374,9 +404,9 @@ export default function Study() {
             >
               <Layers size={17} />
               All materials
-              <span className="ml-auto text-xs">
-                {library.documents.length}
-              </span>
+              {!offset && (
+                <span className="ml-auto text-xs">{library.documents.length}</span>
+              )}
             </button>
             {docs.map((doc) => (
               <button
@@ -419,11 +449,48 @@ export default function Study() {
                 ))}
               </>
             )}
+            {!!offset && (
+              <More
+                disabled={busy}
+                label="Load more materials and chats"
+                load={async () => {
+                  const result = await page<Library>("/study", offset);
+                  setLibrary((prev) => ({
+                    documents: mergeRows(prev.documents, result.data.documents),
+                    chats: mergeRows(prev.chats, result.data.chats),
+                  }));
+                  setOffset(result.next);
+                }}
+              />
+            )}
           </>
         }
       >
         <div className="chat-log" role="log" aria-label="Conversation">
-          {turns.length || partial ? (
+          {earlier && chatId && (
+            <More
+              key={chatId}
+              disabled={busy}
+              label="Show earlier messages"
+              load={async () => {
+                setPending("Loading earlier messages…");
+                try {
+                  const result = await page<Turn[]>(
+                    "/study/chats/" + chatId,
+                    turns.length,
+                  );
+                  prepended.current = true;
+                  setTurns((prev) => mergeRows(result.data, prev));
+                  setEarlier(!!result.next);
+                } finally {
+                  setPending("");
+                }
+              }}
+            />
+          )}
+          {pending === "Loading library…" ? (
+            <Skeleton label={pending} />
+          ) : turns.length || partial ? (
             turns.map((t) => <Exchange key={t.id} turn={t} />)
           ) : (
             <div className="flex min-h-full flex-col items-center justify-center text-center">

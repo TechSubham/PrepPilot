@@ -153,7 +153,7 @@ def generate(
             with urlopen(request, timeout=30) as response:
                 return json.load(response)
 
-        reply = provider_call(fetch)
+        reply = provider_call(fetch, provider="groq")
         counts = reply.get("usage") or {}
         usage(settings, "groq", settings.groq_model, counts.get("prompt_tokens"),
               counts.get("completion_tokens"), counts.get("total_tokens"))

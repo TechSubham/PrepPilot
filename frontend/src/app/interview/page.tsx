@@ -1,4 +1,5 @@
 "use client";
+import { More, Skeleton } from "@/components/feed";
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
@@ -19,7 +20,7 @@ import {
 } from "lucide-react";
 import { Workspace, Loading, Meter } from "@/components/workspace-header";
 import { Button } from "@/components/ui/button";
-import { request, ApiError, errorMessage } from "@/lib/account";
+import { request, ApiError, errorMessage, page, mergeRows } from "@/lib/account";
 
 type Rubric = {
   technical_correctness: number;
@@ -231,6 +232,7 @@ function Feedback({ turn }: { turn: Turn }) {
 }
 
 export default function InterviewPage() {
+  const [offset, setOffset] = useState(0);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [kind, setKind] = useState("technical");
@@ -263,9 +265,12 @@ export default function InterviewPage() {
         .catch((err) => {
           if (active) failed(err);
         });
-    request<Overview>("/interviews")
+    page<Overview>("/interviews")
       .then((data) => {
-        if (active) setOverview(data);
+        if (active) {
+          setOverview(data.data);
+          setOffset(data.next);
+        }
       })
       .catch((err) => {
         if (active) failed(err);
@@ -316,7 +321,9 @@ export default function InterviewPage() {
     setAnswer("");
     setError("");
     try {
-      setOverview(await request<Overview>("/interviews"));
+      const result = await page<Overview>("/interviews");
+      setOverview(result.data);
+      setOffset(result.next);
     } catch (err) {
       failed(err);
     }
@@ -353,7 +360,7 @@ export default function InterviewPage() {
           </p>
         )}
         {!session && !overview && !error && (
-          <Loading>Loading interviews…</Loading>
+          <Skeleton label="Loading interviews…" />
         )}
         {!session && overview && (
           <div className="stagger grid items-start gap-5 md:grid-cols-[minmax(0,1.75fr)_minmax(15rem,1fr)]">
@@ -571,6 +578,30 @@ export default function InterviewPage() {
                       </li>
                     ))}
                   </ul>
+                  {!!offset && (
+                    <More
+                      disabled={busy}
+                      label="Load older interviews"
+                      load={async () => {
+                        const result = await page<Overview>(
+                          "/interviews",
+                          offset,
+                        );
+                        setOverview((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                history: mergeRows(
+                                  prev.history,
+                                  result.data.history,
+                                ),
+                              }
+                            : prev,
+                        );
+                        setOffset(result.next);
+                      }}
+                    />
+                  )}
                 </section>
               ) : (
                 <div className="panel">

@@ -1,6 +1,7 @@
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field, HttpUrl, SecretStr
+from pydantic import Field, HttpUrl, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 
@@ -18,6 +19,9 @@ class Settings(BaseSettings):
     migration_database_url: SecretStr | None = None
     jwt_secret: SecretStr = Field(min_length=32)
     cookie_secure: bool = False
+    app_env: Literal["development", "production", "test"] = "development"
+    otel_exporter_otlp_endpoint: str | None = None
+    auth_requests_per_minute: int = Field(default=10, ge=1, le=1000)
     redis_url: SecretStr | None = None
     celery_broker_url: SecretStr | None = None
     ai_requests_per_minute: int = Field(default=30, ge=1, le=10000)
@@ -30,6 +34,16 @@ class Settings(BaseSettings):
     brave_search_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
     groq_model: str = "openai/gpt-oss-20b"
+
+    @model_validator(mode="after")
+    def production_defaults(self):
+        if self.app_env == "production":
+            self.cookie_secure = True
+            if not self.redis_url or not self.celery_broker_url:
+                raise ValueError("Production requires Redis and a Celery broker.")
+            if self.connection_url().get_backend_name() != "postgresql":
+                raise ValueError("Production requires PostgreSQL.")
+        return self
 
     def connection_url(self, *, migration: bool = False) -> URL:
         direct = self.migration_database_url if migration else None

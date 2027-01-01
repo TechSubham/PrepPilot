@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     String,
     Text,
     UniqueConstraint,
@@ -29,8 +30,21 @@ class User(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     email: Mapped[str] = mapped_column(String(320), unique=True)
     password_hash: Mapped[str]
+    role: Mapped[str] = mapped_column(String(16), server_default="student")
     full_name: Mapped[str | None] = mapped_column(String(150))
     target_role: Mapped[str | None] = mapped_column(String(200))
+
+
+class Receipt(Base):
+    __tablename__ = "submission_receipts"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    operation: Mapped[str] = mapped_column(String(32), primary_key=True)
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    resource_id: Mapped[UUID]
 
 
 class LoginSession(Base):
@@ -256,6 +270,12 @@ class AgentThread(Leased, UserRecord, Base):
     __tablename__ = "agent_threads"
 
     title: Mapped[str] = mapped_column(String(100))
+
+
+# Keep indexes in step with the paginated queries and Alembic metadata.
+for model in (Task, Document, StudyChat, AgentThread, Interview, SkillScore):
+    Index(f"ix_{model.__tablename__}_page", model.user_id, model.created_at, model.id)
+Index("ix_study_turns_page", StudyTurn.chat_id, StudyTurn.created_at, StudyTurn.id)
 
 
 def scope_study(db: Session, uid: UUID) -> None:

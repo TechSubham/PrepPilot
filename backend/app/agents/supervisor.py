@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from .. import interview as iv
 from .. import study
+from ..paging import Pagination
 from ..auth import CurrentUser, require_app_header
 from ..db import (
     DB,
@@ -282,13 +283,10 @@ def owned_thread(db, user_id, thread_id) -> AgentThread:
 
 
 @router.get("")
-def threads(user: CurrentUser, db: DB):
-    rows = db.scalars(
-        select(AgentThread)
-        .where(AgentThread.user_id == user.id)
-        .order_by(AgentThread.created_at.desc())
-        .limit(20)
-    )
+def threads(user: CurrentUser, db: DB, page: Pagination):
+    rows = page.fetch(db, select(AgentThread.id, AgentThread.title)
+                      .where(AgentThread.user_id == user.id)
+                      .order_by(AgentThread.created_at.desc(), AgentThread.id.desc()), rows=True)
     return [{"id": row.id, "title": row.title} for row in rows]
 
 

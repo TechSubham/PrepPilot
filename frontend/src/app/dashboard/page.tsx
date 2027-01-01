@@ -1,22 +1,26 @@
 "use client";
+import { More, Skeleton } from "@/components/feed";
 
 import { ProgressDashboard } from "@/components/progress";
 import { Analyzer } from "@/components/analyzer";
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Check, ListChecks, Plus, Trash2 } from "lucide-react";
-import { Workspace, Loading } from "@/components/workspace-header";
+import { Workspace } from "@/components/workspace-header";
 import { Button } from "@/components/ui/button";
 import {
   ApiError,
   errorMessage,
   request,
+  page,
+  mergeRows,
   type User,
   type Task,
 } from "@/lib/account";
 
 export default function Dashboard() {
   const [user, setUser] = useState<User | null>(null);
+  const [more, setMore] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,11 +33,12 @@ export default function Dashboard() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([request<User>("/auth/me"), request<Task[]>("/tasks")])
+    Promise.all([request<User>("/auth/me"), page<Task[]>("/tasks")])
       .then(([profile, items]) => {
         if (active) {
           setUser(profile);
-          setTasks(items);
+          setTasks(items.data);
+          setMore(!!items.next);
         }
       })
       .catch((err) => {
@@ -50,11 +55,13 @@ export default function Dashboard() {
   }, []);
 
   async function run(action: () => Promise<void>) {
+    const before = tasks;
     setBusy(true);
     setError("");
     try {
       await action();
     } catch (err) {
+      setTasks(before);
       handleError(err);
     } finally {
       setBusy(false);
@@ -76,12 +83,16 @@ export default function Dashboard() {
   const done = tasks.filter((t) => t.completed).length;
   if (!user)
     return (
-      <main className="grid min-h-dvh place-content-center gap-4">
-        {error || <Loading>Loading your study plan…</Loading>}
-        {error && (
-          <Button onClick={() => window.location.reload()}>Try again</Button>
+      <Workspace current="/dashboard" title="Dashboard">
+        {error ? (
+          <div className="panel" role="alert">
+            {error}{" "}
+            <Button onClick={() => window.location.reload()}>Try again</Button>
+          </div>
+        ) : (
+          <Skeleton label="Loading your study plan…" />
         )}
-      </main>
+      </Workspace>
     );
   return (
     <Workspace current="/dashboard" title="Dashboard" email={user.email}>
@@ -92,6 +103,7 @@ export default function Dashboard() {
             <h2 className="panel-title">My tasks</h2>
             <p className="mb-5 mt-1 text-sm text-muted-foreground">
               {done} of {tasks.length} tasks completed
+              {more ? " on this page" : ""}
             </p>
             <form onSubmit={add} className="flex gap-2">
               <input
@@ -117,7 +129,7 @@ export default function Dashboard() {
                 {error}
               </p>
             )}
-            {!tasks.length ? (
+            {!tasks.length && !more ? (
               <div className="my-12 text-center text-sm text-muted-foreground">
                 <ListChecks className="mx-auto mb-3 size-8 text-primary" />
                 Add your first study task to get started.
@@ -133,6 +145,13 @@ export default function Dashboard() {
                       className="flex min-w-0 flex-1 items-center gap-3 text-left"
                       onClick={() =>
                         run(async () => {
+                          setTasks(
+                            tasks.map((t) =>
+                              t.id === task.id
+                                ? { ...t, completed: !task.completed }
+                                : t,
+                            ),
+                          );
                           const updated = await request<Task>(
                             "/tasks/" + task.id,
                             "PATCH",
@@ -168,8 +187,8 @@ export default function Dashboard() {
                       onClick={() => {
                         if (window.confirm("Delete this task?"))
                           run(async () => {
-                            await request("/tasks/" + task.id, "DELETE");
                             setTasks(tasks.filter((t) => t.id !== task.id));
+                            await request("/tasks/" + task.id, "DELETE");
                           });
                       }}
                     >
@@ -178,6 +197,19 @@ export default function Dashboard() {
                   </li>
                 ))}
               </ul>
+            )}
+            {more && (
+              <More
+                disabled={busy}
+                label="Load more tasks"
+                load={() =>
+                  run(async () => {
+                    const result = await page<Task[]>("/tasks", tasks.length);
+                    setTasks(mergeRows(tasks, result.data));
+                    setMore(!!result.next);
+                  })
+                }
+              />
             )}
           </section>
           <Analyzer />

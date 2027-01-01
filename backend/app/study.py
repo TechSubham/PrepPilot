@@ -14,6 +14,8 @@ from sqlalchemy import insert, select
 from sqlalchemy.exc import IntegrityError
 
 from .analyzer import StrictModel, generate, pdf_pages
+from .paging import Pagination
+from .receipts import Submission
 from .auth import CurrentUser, require_app_header
 from .db import DB, Document, DocumentChunk, StudyChat, StudyTurn
 from . import jobs, operations
@@ -142,17 +144,17 @@ def turn_view(turn):
 
 
 @router.get("")
-def library(user: CurrentUser, db: DB):
-    docs = db.scalars(
+def library(user: CurrentUser, db: DB, page: Pagination):
+    docs = page.fetch(db,
         select(Document)
         .where(Document.user_id == user.id, Document.digest.is_not(None))
-        .order_by(Document.created_at.desc())
-    ).all()
-    chats = db.scalars(
+        .order_by(Document.created_at.desc(), Document.id.desc())
+    )
+    chats = page.fetch(db,
         select(StudyChat)
         .where(StudyChat.user_id == user.id)
-        .order_by(StudyChat.created_at.desc())
-    ).all()
+        .order_by(StudyChat.created_at.desc(), StudyChat.id.desc())
+    )
     return {
         "documents": [document_view(doc) for doc in docs],
         "chats": [chat_view(c) for c in chats],
@@ -261,14 +263,11 @@ def owned_chat(db, uid, chat_id, lock=False):
 
 
 @router.get("/chats/{chat_id}")
-def conversation(chat_id: UUID, user: CurrentUser, db: DB):
+def conversation(chat_id: UUID, user: CurrentUser, db: DB, page: Pagination):
     chat = owned_chat(db, user.id, chat_id)
-    turns = db.scalars(
-        select(StudyTurn)
-        .where(StudyTurn.chat_id == chat.id)
-        .order_by(StudyTurn.created_at, StudyTurn.id)
-    )
-    return [turn_view(t) for t in turns]
+    turns = page.fetch(db, select(StudyTurn).where(StudyTurn.chat_id == chat.id)
+                       .order_by(StudyTurn.created_at.desc(), StudyTurn.id.desc()))
+    return [turn_view(t) for t in reversed(turns)]
 
 
 def recent(db, chat_id, previous):
@@ -294,6 +293,12 @@ def recent(db, chat_id, previous):
 @router.post("/ask")
 def ask(data: Ask, request: Request, user: CurrentUser, db: DB):
     uid = user.id
+    submission = Submission(request, uid, "study", data)
+    if previous := submission.previous(db):
+        turn = db.get(StudyTurn, previous)
+        if turn is None:
+            raise HTTPException(404, "Study answer no longer available.")
+        return {"chat": chat_view(owned_chat(db, uid, turn.chat_id)), "turn": turn_view(turn)}
     doc_id = data.document_id
     history = []
     if data.chat_id:
@@ -351,6 +356,8 @@ def ask(data: Ask, request: Request, user: CurrentUser, db: DB):
         created_at=datetime.now(UTC),
     )
     db.add(turn)
+    db.flush()
+    submission.save(db, turn.id)
     db.commit()
     return {"chat": chat_view(chat), "turn": turn_view(turn)}
 

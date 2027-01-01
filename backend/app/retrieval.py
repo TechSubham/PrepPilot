@@ -76,7 +76,7 @@ def embed(
             for start in range(0, len(texts), 64):
                 batch = texts[start : start + 64]
                 response = provider_call(
-                    client.models.embed_content,
+                    client.models.embed_content, provider="gemini",
                     model=MODEL,
                     contents=batch,
                     config={
@@ -111,6 +111,8 @@ def embed(
                     ):
                         raise ValueError("Invalid embedding")
                     vectors.append(v)
+    except HTTPException:
+        raise
     except ClientError as error:
         if error.code in (401, 403):
             raise HTTPException(

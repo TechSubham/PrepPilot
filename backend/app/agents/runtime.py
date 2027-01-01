@@ -92,10 +92,11 @@ class Checkpoints:
                 hide_password=False
             )
 
-        # Create the checkpoint tables over the direct (non-pooled) connection.
-        direct = dsn(self.settings.connection_url(migration=True))
-        with PostgresSaver.from_conn_string(direct) as setup:
-            setup.setup()
+        # In production app.prepare runs DDL once, before traffic reaches any replica.
+        if self.settings.app_env != "production":
+            direct = dsn(self.settings.connection_url(migration=True))
+            with PostgresSaver.from_conn_string(direct) as setup:
+                setup.setup()
         self.pool = ConnectionPool(
             dsn(url),
             min_size=1,

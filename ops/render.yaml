@@ -1,0 +1,65 @@
+# Optional paid Blueprint for a new deployment. For an existing service, apply
+# these settings to it instead of creating a second copy of the application.
+services:
+  - type: web
+    name: preppilot-api
+    runtime: python
+    rootDir: backend
+    region: ohio
+    plan: starter
+    numInstances: 2
+    autoDeployTrigger: "off"
+    buildCommand: uv sync --locked --no-dev && uv pip install --python .venv/bin/python -r requirements-production.txt
+    preDeployCommand: .venv/bin/python -m app.prepare
+    startCommand: .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-access-log
+    healthCheckPath: /ready
+    maxShutdownDelaySeconds: 260
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: PYTHON_VERSION
+        value: 3.12.12
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: MIGRATION_DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: CELERY_BROKER_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+  - type: worker
+    name: preppilot-indexer
+    runtime: python
+    rootDir: backend
+    region: ohio
+    plan: starter
+    numInstances: 1
+    autoDeployTrigger: "off"
+    buildCommand: uv sync --locked --no-dev && uv pip install --python .venv/bin/python -r requirements-production.txt
+    startCommand: .venv/bin/celery -A app.worker:app worker --loglevel=INFO --concurrency=1
+    maxShutdownDelaySeconds: 300
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: PYTHON_VERSION
+        value: 3.12.12
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: CELERY_BROKER_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false

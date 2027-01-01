@@ -22,7 +22,11 @@ def queue(settings):
         task_default_queue="preppilot-pdf", task_ignore_result=True,
         accept_content=["json"], task_serializer="json", worker_prefetch_multiplier=1,
         task_acks_late=True, task_reject_on_worker_lost=True,
-        broker_transport_options={"visibility_timeout": 1200, "max_retries": 1},
+        broker_connection_timeout=5,
+        broker_transport_options={
+            "visibility_timeout": 1200, "max_retries": 1,
+            "socket_connect_timeout": 5, "socket_timeout": 10,
+        },
     )
     return app
 

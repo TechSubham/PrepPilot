@@ -1,8 +1,10 @@
 "use client";
+import { More, Skeleton, useDebouncedSearch } from "@/components/feed";
 
 import Link from "next/link";
 import {
   useCallback,
+  useMemo,
   useEffect,
   useState,
   useRef,
@@ -20,7 +22,7 @@ import {
 import { Workspace, Loading } from "@/components/workspace-header";
 import { ChatLayout, ChatSearch, Composer } from "@/components/chat";
 import { Button } from "@/components/ui/button";
-import { request, ApiError, errorMessage } from "@/lib/account";
+import { request, ApiError, errorMessage, page, mergeRows } from "@/lib/account";
 
 type Chat = {
   id: string;
@@ -43,6 +45,8 @@ const suggestions = [
 ] as const;
 
 export default function AssistantPage() {
+  const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(true);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [chat, setChat] = useState<Chat | null>(null);
   const [text, setText] = useState("");
@@ -53,8 +57,10 @@ export default function AssistantPage() {
   const log = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
   const [sending, setSending] = useState(false);
-  const matches = threads.filter((t) =>
-    t.title.toLowerCase().includes(search.trim().toLowerCase()),
+  const query = useDebouncedSearch(search);
+  const matches = useMemo(
+    () => threads.filter((t) => t.title.toLowerCase().includes(query)),
+    [threads, query],
   );
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -68,12 +74,18 @@ export default function AssistantPage() {
 
   useEffect(() => {
     let active = true;
-    request<Thread[]>("/assistant")
+    page<Thread[]>("/assistant")
       .then((data) => {
-        if (active) setThreads(data);
+        if (active) {
+          setThreads((prev) => mergeRows(prev, data.data));
+          setOffset(data.next);
+        }
       })
       .catch((err) => {
         if (active) failed(err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
@@ -136,10 +148,13 @@ export default function AssistantPage() {
                 placeholder="Search chats"
               />
             )}
-            {!matches.length && (
+            {loading && <Skeleton compact label="Loading conversations…" />}
+            {!loading && !matches.length && (
               <p className="panel-copy">
                 {threads.length
-                  ? "No matching chats."
+                  ? offset
+                    ? "No matches in loaded chats."
+                    : "No matching chats."
                   : "Your conversations will appear here."}
               </p>
             )}
@@ -160,6 +175,17 @@ export default function AssistantPage() {
                 <span className="truncate">{t.title}</span>
               </button>
             ))}
+            {!!offset && (
+              <More
+                disabled={busy}
+                label="Load older chats"
+                load={async () => {
+                  const result = await page<Thread[]>("/assistant", offset);
+                  setThreads((prev) => mergeRows(prev, result.data));
+                  setOffset(result.next);
+                }}
+              />
+            )}
           </>
         }
       >

@@ -1,0 +1,41 @@
+name: Encrypted PostgreSQL backup
+on:
+  schedule:
+    - cron: "17 20 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  backup:
+    if: vars.BACKUPS_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: backups
+    timeout-minutes: 60
+    steps:
+      - uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502
+        with:
+          role-to-assume: ${{ vars.BACKUP_ROLE_ARN }}
+          aws-region: ${{ vars.BACKUP_REGION }}
+      - name: Dump the direct database and verify the archive before upload
+        shell: bash
+        env:
+          PGHOST: ${{ secrets.BACKUP_PGHOST }}
+          PGUSER: ${{ secrets.BACKUP_PGUSER }}
+          PGDATABASE: ${{ secrets.BACKUP_PGDATABASE }}
+          PGPASSWORD: ${{ secrets.BACKUP_PGPASSWORD }}
+          PGSSLMODE: verify-full
+          PGCONNECT_TIMEOUT: "15"
+          PGSSLROOTCERT: system
+          BUCKET: ${{ vars.BACKUP_BUCKET }}
+          KMS_KEY: ${{ vars.BACKUP_KMS_KEY_ARN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/database.dump"; rmdir "$dir"' EXIT
+          docker run --rm -e PGHOST -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGSSLROOTCERT -e PGCONNECT_TIMEOUT postgres:18 \
+            pg_dump --no-password --format=custom --no-owner --no-privileges > "$dir/database.dump"
+          docker run --rm -i postgres:18 pg_restore --exit-on-error --file=/dev/null < "$dir/database.dump"
+          key="preppilot/$(date -u +%Y/%m/%d)/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.dump"
+          aws s3 cp "$dir/database.dump" "s3://$BUCKET/$key" --sse aws:kms --sse-kms-key-id "$KMS_KEY" --only-show-errors

@@ -10,6 +10,7 @@ from pydantic import Field, ValidationError, model_validator
 from sqlalchemy import JSON, select
 
 from .analyzer import StrictModel, generate
+from .receipts import Submission
 from .auth import CurrentUser, require_app_header
 from .db import DB, JobDescription, Resume, Roadmap, SkillScore
 
@@ -263,10 +264,15 @@ def current(user: CurrentUser, db: DB):
 
 
 @router.post("")
-def start(user: CurrentUser, db: DB):
+def start(user: CurrentUser, db: DB, request: Request):
+    submission = Submission(request, user.id, "roadmap")
+    if previous := submission.previous(db):
+        return view(owned(db, user.id, previous))
     title, state = sources(db, user.id)
     plan = Roadmap(user_id=user.id, title=title, assessment=state, schedule=[])
     db.add(plan)
+    db.flush()
+    submission.save(db, plan.id)
     db.commit()
     return view(plan)
 

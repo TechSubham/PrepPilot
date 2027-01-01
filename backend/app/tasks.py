@@ -1,10 +1,12 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from .paging import Pagination
+from .receipts import Submission
 from .auth import CurrentUser, require_app_header
 from .db import DB, Task
 
@@ -30,16 +32,20 @@ class TaskView(BaseModel):
 
 
 @router.get("", response_model=list[TaskView])
-def list_tasks(user: CurrentUser, db: DB):
-    return db.scalars(
-        select(Task).where(Task.user_id == user.id).order_by(Task.created_at.desc())
-    ).all()
+def list_tasks(user: CurrentUser, db: DB, page: Pagination):
+    return page.fetch(db, select(Task).where(Task.user_id == user.id)
+                      .order_by(Task.created_at.desc(), Task.id.desc()))
 
 
 @router.post("", response_model=TaskView, status_code=201)
-def add_task(data: TaskCreate, user: CurrentUser, db: DB):
+def add_task(data: TaskCreate, user: CurrentUser, db: DB, request: Request):
+    submission = Submission(request, user.id, "task", data)
+    if task_id := submission.previous(db):
+        return owned_task(task_id, user, db)
     task = Task(user_id=user.id, title=data.title, created_at=datetime.now(UTC))
     db.add(task)
+    db.flush()
+    submission.save(db, task.id)
     db.commit()
     return task
 

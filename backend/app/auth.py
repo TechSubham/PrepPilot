@@ -4,6 +4,7 @@ from uuid import UUID
 
 import jwt
 from argon2 import PasswordHasher
+from argon2.low_level import Type
 from argon2.exceptions import VerifyMismatchError
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field, SecretStr
@@ -11,15 +12,15 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from .db import DB, LoginSession, User, scope_study
-from .operations import limit
+from .operations import limit, limit_auth
 
 COOKIE = "preppilot_session"
 TTL = timedelta(hours=1)
-hasher = PasswordHasher()
+hasher = PasswordHasher(type=Type.ID)
 dummy_hash = hasher.hash("unused login comparison")
 
 
-class Credentials(BaseModel):
+class Credentials(BaseModel, extra="forbid"):
     email: EmailStr
     password: SecretStr = Field(min_length=12, max_length=128)
 
@@ -76,6 +77,7 @@ def start_session(user: User, request: Request, response: Response, db: DB):
 
 @router.post("/signup", response_model=Profile, status_code=201)
 def signup(data: Credentials, request: Request, response: Response, db: DB):
+    limit_auth(request, data.email)
     user = User(
         email=data.email.lower(),
         password_hash=hasher.hash(data.password.get_secret_value()),
@@ -91,6 +93,7 @@ def signup(data: Credentials, request: Request, response: Response, db: DB):
 
 @router.post("/login", response_model=Profile)
 def login(data: Credentials, request: Request, response: Response, db: DB):
+    limit_auth(request, data.email)
     user = db.scalar(select(User).where(User.email == data.email.lower()))
     try:
         hasher.verify(
@@ -156,3 +159,10 @@ def logout(request: Request, response: Response, user: CurrentUser, db: DB):
         secure=request.app.state.settings.cookie_secure,
         samesite="strict",
     )
+
+
+def require_admin(user: CurrentUser):
+    # Always use the database role so revocation also affects existing sessions.
+    if user.role != "admin":
+        raise HTTPException(403, "Administrator access required.")
+    return user

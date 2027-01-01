@@ -75,17 +75,19 @@ requests also need the session cookie. See [API docs](http://127.0.0.1:8000/docs
 | `PATCH /tasks/{id}`, `DELETE /tasks/{id}` | Change completion or delete a task |
 
 The API derives task ownership from the signed-in user. Other users' task IDs
-return 404. Email verification, password recovery and login rate limiting
-are outside this local setup.
+return 404. Redis limits signup and login attempts by account and client.
+Email verification and password recovery are outside this local setup.
+See [Production operations](ops/README.md) for pagination, idempotency, roles,
+metrics, backups and the optional Render rollout.
 
 ## Checks
 
 ```sh
 (cd backend && uv run --locked python -m pytest -q)
-(cd frontend && npm run lint && npm run build)
+(cd frontend && npm run lint && npm test && npm run build)
 ```
 
-Tests use isolated SQLite databases. They cover CORS, signup, login, JWT
+Local tests use isolated SQLite databases. CI also exercises PostgreSQL and Redis. They cover CORS, signup, login, JWT
 validation, session revocation, input validation and cross-account isolation.
 
 ## Preparation data model
@@ -270,14 +272,14 @@ CACHE_TTL_SECONDS=600
 ```
 
 From `backend/` install the production dependencies and apply migrations before
-enabling traffic. Run the worker and API in separate processes. Use the virtual
+enabling traffic. Use `APP_ENV=production` for HTTPS deployments. Run the worker and API in separate processes. Use the virtual
 environment binaries after installing the additional requirements. Repeat the
 requirements install after a fresh `uv sync`.
 
 ```sh
 uv sync --locked
 uv pip install -r requirements-production.txt
-.venv/bin/alembic upgrade head
+.venv/bin/python -m app.prepare
 .venv/bin/celery -A app.worker:app worker --loglevel=INFO
 ```
 
@@ -292,7 +294,7 @@ uv pip install -r requirements-production.txt
   running installation. Retain the explicit ownership filters in application code.
 - Redis limits authenticated POST requests per account except logout. Exceeding
   the fixed 60-second window returns 429 with Retry-After. A limiter outage returns
-  503. Cache errors alone fall back to retrieval. Without REDIS_URL, caching and
+  503. Cache errors alone fall back to retrieval. In local development without REDIS_URL, caching and
   rate limits are disabled. Without CELERY_BROKER_URL, uploads run inline.
 - Only verified, nonempty study answers are cached, keyed by user, document
   identifiers and digests, question, recent history and model versions. A cache

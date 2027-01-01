@@ -3,18 +3,13 @@
 import hashlib
 import hmac
 import json
-import logging
 from urllib.error import HTTPError, URLError
 
 from fastapi import HTTPException
 from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_random_exponential
 
-log = logging.getLogger("preppilot")
-log.setLevel(logging.INFO)
-if not log.hasHandlers():
-    handler = logging.StreamHandler()
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
-    log.addHandler(handler)
+from .breaker import breaker
+from .telemetry import active_tracer, log
 
 
 def redis_client(settings):
@@ -34,7 +29,24 @@ def limit(request, uid):
     store = request.app.state.redis
     if store is None or request.method != "POST" or request.url.path == "/auth/logout":
         return
-    key = f"pp:limit:{uid}"
+    throttle(store, f"pp:limit:{uid}", request.app.state.settings.ai_requests_per_minute)
+
+
+def limit_auth(request, email):
+    store = request.app.state.redis
+    if store is None:
+        return
+    settings = request.app.state.settings
+    secret = settings.jwt_secret.get_secret_value().encode()
+    for group, value, maximum in (
+        ("account", email.lower(), settings.auth_requests_per_minute),
+        ("peer", request.client.host if request.client else "unknown", 120),
+    ):
+        digest = hmac.digest(secret, value.encode(), "sha256").hex()
+        throttle(store, f"pp:auth:{group}:{digest}", maximum)
+
+
+def throttle(store, key, maximum):
     try:
         # Atomic fixed window starting on the first request.
         with store.pipeline(transaction=True) as pipe:
@@ -42,7 +54,7 @@ def limit(request, uid):
     except Exception as exc:
         log.error("rate_limit_unavailable error=%s", type(exc).__name__)
         raise HTTPException(503, "Request limits unavailable. Try again shortly.") from None
-    if count > request.app.state.settings.ai_requests_per_minute:
+    if count > maximum:
         raise HTTPException(429, "Too many requests. Try again shortly.",
                             headers={"Retry-After": str(max(ttl, 1))})
 
@@ -93,16 +105,20 @@ def temporary(error):
     return isinstance(error, (TimeoutError, ConnectionError, URLError))
 
 
-def provider_call(fn, *args, **kwargs):
+def provider_call(fn, *args, provider=None, **kwargs):
     def warn(state):
         log.warning("provider_retry attempt=%d error=%s", state.attempt_number,
                     type(state.outcome.exception()).__name__)
 
-    return Retrying(
+    retry = Retrying(
         retry=retry_if_exception(temporary), stop=stop_after_attempt(3),
         wait=wait_random_exponential(multiplier=0.5, max=3), before_sleep=warn,
         reraise=True,
-    )(fn, *args, **kwargs)
+    )
+    with breaker(provider, temporary), active_tracer.get().start_as_current_span(
+        f"ai.{provider or 'provider'}", record_exception=False, set_status_on_exception=False,
+    ):
+        return retry(fn, *args, **kwargs)
 
 
 def usage(settings, provider, model, inputs, outputs=0, total=None, characters=None):

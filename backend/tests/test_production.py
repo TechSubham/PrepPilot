@@ -65,10 +65,13 @@ def test_verified_sse_and_cache(services, monkeypatch):
     }))
     doc = client.post("/study/documents", files=files).json()
     body = {"document_id": doc["id"], "question": "Skills?"}
-    result = client.post("/study/ask/stream", json=body)
+    headers = {"Idempotency-Key": "study-stream"}
+    result = client.post("/study/ask/stream", json=body, headers=headers)
     assert result.headers["content-type"].startswith("text/event-stream")
     frames = [json.loads(line[6:]) for line in result.text.splitlines() if line.startswith("data: ")]
     assert len(frames) == 3
+    replay = client.post("/study/ask", json=body, headers=headers)
+    assert replay.json() == frames[-1]
     assert "".join(frame["claim"]["answer"] for frame in frames[:-1]) == answer
     cached = client.post("/study/ask", json=body).json()
     assert cached["turn"]["claims"] == frames[-1]["turn"]["claims"]

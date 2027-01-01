@@ -85,7 +85,9 @@ def test_adaptive_interview(tmp_path, monkeypatch):
         assert c.post("/interviews", json={**setup, "kind": "job"}).status_code == 409
         assert c.post("/interviews", json={**setup, "kind": "topic"}).status_code == 422
 
-        state = c.post("/interviews", json=setup).json()
+        headers = {"Idempotency-Key": "first-interview"}
+        state = c.post("/interviews", json=setup, headers=headers).json()
+        assert c.post("/interviews", json=setup, headers=headers).json() == state
         path = "/interviews/" + state["id"]
         assert "expected_points" not in state["turns"][0]
         assert c.post(path + "/finish").status_code == 409
