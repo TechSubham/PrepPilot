@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgressDashboard } from "@/components/progress";
 import { Analyzer } from "@/components/analyzer";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
@@ -114,47 +115,46 @@ export default function Dashboard() {
         </div>
       </header>
       <main className="mx-auto max-w-5xl space-y-6 px-5 py-10">
-        <section className="relative isolate overflow-hidden rounded-2xl border border-blue-200 bg-[#edf5ff] px-6 py-9 sm:px-10">
-          <div className="flight" aria-hidden />
-          <p className="mb-6 text-sm font-semibold text-primary">
-            My dashboard
-          </p>
-          <h1 className="text-3xl font-semibold tracking-tight max-md:mt-16">
-            Study plan
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-3xl font-semibold tracking-tight">
+            Preparation dashboard
           </h1>
-          <nav className="mt-3 flex flex-wrap items-center gap-4 text-sm font-semibold text-primary">
-            <Link
-              href="/study"
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-white hover:bg-blue-700"
-            >
-              <BookOpen className="size-4" /> Study assistant
-            </Link>
-            <Link href="/assistant" className="hover:underline">
-              Assistant →
-            </Link>
-            <Link href="/interview" className="hover:underline">
-              Mock interview →
-            </Link>
-            <Link href="/roadmap" className="hover:underline">
-              Interview roadmap →
-            </Link>
-          </nav>
-          <p className="mt-2 text-sm text-slate-600">
+          <Link
+            href="/interview"
+            className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+          >
+            Start mock interview →
+          </Link>
+        </div>
+        <nav className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm font-semibold text-primary">
+          <Link
+            href="/study"
+            className="inline-flex items-center gap-2 hover:underline"
+          >
+            <BookOpen className="size-4" /> Study assistant
+          </Link>
+          <Link href="/assistant" className="hover:underline">
+            Assistant
+          </Link>
+          <Link href="/roadmap" className="hover:underline">
+            Interview roadmap
+          </Link>
+          <a href="#tasks" className="hover:underline">
+            My tasks
+          </a>
+          <a href="#analyzer" className="hover:underline">
+            Resume &amp; job analysis
+          </a>
+        </nav>
+        <ProgressDashboard />
+        <section
+          id="tasks"
+          className="scroll-mt-5 rounded-2xl border bg-white p-5 shadow-xs sm:p-8"
+        >
+          <h2 className="text-xl font-semibold tracking-tight">My tasks</h2>
+          <p className="mb-5 mt-1 text-sm text-muted-foreground">
             {done} of {tasks.length} tasks completed
           </p>
-          <div className="mt-4 h-2 max-w-xs overflow-hidden rounded-full bg-blue-100">
-            <div
-              className="h-full bg-primary transition-all"
-              style={{
-                width: (tasks.length ? (done / tasks.length) * 100 : 0) + "%",
-              }}
-            />
-          </div>
-        </section>
-        <section className="rounded-2xl border bg-white p-5 shadow-xs sm:p-8">
-          <h2 className="mb-5 text-xl font-semibold tracking-tight">
-            My tasks
-          </h2>
           <form onSubmit={add} className="flex gap-2">
             <input
               name="title"

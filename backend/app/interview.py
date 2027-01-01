@@ -18,6 +18,7 @@ from sqlalchemy import JSON, func, select
 from sqlalchemy.orm import Session
 
 from .analyzer import StrictModel, generate
+from .github_client import read_repository
 from .auth import CurrentUser, require_app_header
 from .db import (
     DB,
@@ -37,6 +38,7 @@ router = APIRouter(
 )
 
 KINDS = {
+    "github": "GitHub interview",
     "technical": "Technical interview",
     "hr": "HR interview",
     "project": "Project-based interview",
@@ -58,10 +60,11 @@ MAX_TOPIC_RUN = 2  # a question plus at most one follow-up on the same topic
 
 class Setup(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    kind: Literal["technical", "hr", "project", "resume", "job", "topic"]
+    kind: Literal["github", "technical", "hr", "project", "resume", "job", "topic"]
     role: str = Field(min_length=2, max_length=120, pattern=r"^[^\x00]+$")
     difficulty: Literal["easy", "medium", "hard"]
     questions: int = Field(default=5, ge=3, le=10)
+    repository_url: str = Field(default="", max_length=200)
     focus: str = Field(default="", max_length=600, pattern=r"^[^\x00]*$")
 
 
@@ -76,6 +79,11 @@ class NewQuestion(StrictModel):
     question: str = Field(min_length=10, max_length=900)
     topic: str = Field(min_length=2, max_length=80)
     expected_points: list[str] = Field(min_length=2, max_length=6)
+
+
+class CodeQuestion(NewQuestion):
+    source_path: str
+    symbol: str = Field(min_length=2, max_length=120)
 
 
 class Grade(StrictModel):
@@ -183,7 +191,22 @@ def make_question(settings, setup, strategy, level, turns, earlier):
     previous = [t["question"] for t in turns] + earlier
     stay = strategy in ("follow_up", "fundamental")
 
+    github = setup["kind"] == "github"
+    if github:
+        previous = [re.sub(r"^\[[^]]+\] ", "", q) for q in previous]
+
     def check(result):
+        if github:
+            source = setup["context"]["files"].get(result["source_path"])
+            symbol = result["symbol"]
+            identifier = rf"(?<![\w$]){re.escape(symbol)}(?![\w$])"
+            if (
+                not source
+                or not re.fullmatch(r"[\w$]+", symbol)
+                or not re.search(identifier, source["code"])
+                or not re.search(identifier, result["question"])
+            ):
+                return "Use an exact file path and a real identifier from it in the question."
         if repeated(result["question"], previous):
             return "That repeats an earlier question. Ask something clearly different."
         if (
@@ -203,6 +226,15 @@ def make_question(settings, setup, strategy, level, turns, earlier):
         "item in asked_questions. topic is a short label. expected_points lists "
         "what a good answer covers. " + GUARD
     )
+    if github:
+        instruction += (
+            "Ask about a specific implementation decision, control flow, edge case or "
+            "trade-off visible in context.files. Use a function, class or variable "
+            "identifier verbatim in the question and return it as symbol. Set source_path "
+            "to its exact files key. Vary files where possible. Ground expected_points "
+            "in that code. Label hypothetical improvements clearly. Excerpts may be "
+            "incomplete. Never assume missing code is absent or reproduce secrets."
+        )
     result = ask_model(
         settings,
         instruction,
@@ -220,9 +252,13 @@ def make_question(settings, setup, strategy, level, turns, earlier):
                 else None
             ),
         },
-        NewQuestion,
+        CodeQuestion if github else NewQuestion,
         check,
     )
+    if github:
+        path = result.pop("source_path")
+        result.pop("symbol")
+        result["question"] = f"[{path}] {result['question']}"
     if stay:
         result["topic"] = last["topic"]
     return result
@@ -238,6 +274,16 @@ def grade_answer(settings, setup, question, answer):
         "scores near 0 on every field. Confidence and length earn nothing by "
         "themselves. feedback speaks directly to the candidate. " + GUARD
     )
+    evidence = {}
+    if setup["kind"] == "github":
+        evidence["source_snapshot"] = setup["context"]
+        instruction += (
+            "Verify implementation claims against source_snapshot.files, prioritizing "
+            "the file in brackets. Code overrides the expected points. Cite a path and "
+            "specific symbol in feedback. Distinguish proposed improvements from current "
+            "behavior. Do not penalize details outside the excerpts as false. Never "
+            "reproduce credentials or large code blocks."
+        )
     return ask_model(
         settings,
         instruction,
@@ -248,6 +294,7 @@ def grade_answer(settings, setup, question, answer):
             "question": question["question"],
             "expected_points": question["expected_points"],
             "candidate_answer": answer,
+            **evidence,
         },
         Grade,
     )
@@ -447,7 +494,16 @@ def view(db, interview, agents) -> dict:
         )
         turns.append(turn)
     setup = interview.setup
+    source = None
+    if setup["kind"] == "github":
+        context = setup["context"]
+        source = {
+            "repository": context["repository"],
+            "commit": context["commit"],
+            "files": {path: item["line"] for path, item in context["files"].items()},
+        }
     return {
+        "source": source,
         "id": interview.id,
         "title": interview.title,
         "kind": setup["kind"],
@@ -506,12 +562,17 @@ def start(data: Setup, request: Request, user: CurrentUser, db: DB):
     setup = {**data.model_dump(), "context": context_for(db, uid, data)}
     earlier = earlier_questions(db, uid)
     db.rollback()  # Release the connection during generation.
+    title = f"{KINDS[data.kind]}: {data.role}"
+    setup.pop("repository_url")
+    if data.kind == "github":
+        setup["context"] = read_repository(data.repository_url)
+        title = f"GitHub · {setup['context']['repository']} · {data.role}"
     item = make_question(
         request.app.state.settings, setup, "opening", data.difficulty, [], earlier
     )
     interview = Interview(
         user_id=uid,
-        title=f"{KINDS[data.kind]}: {data.role}"[:200],
+        title=title[:200],
         started_at=datetime.now(UTC),
         setup=setup,
     )

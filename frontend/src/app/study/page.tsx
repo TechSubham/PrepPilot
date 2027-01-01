@@ -36,6 +36,73 @@ const row =
   "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm hover:bg-muted";
 const selected = "bg-blue-50 text-blue-800 hover:bg-blue-50";
 
+type Job = {
+  status: "queued" | "indexing" | "ready" | "failed";
+  job_id?: string;
+  detail?: string;
+  document?: Material;
+};
+
+async function readAnswer(
+  body: object,
+  update: (claims: Claim[]) => void,
+): Promise<Reply> {
+  const response = await fetch("/api/study/ask/stream", {
+    method: "POST",
+    cache: "no-store",
+    headers: {
+      "X-PrepPilot": "1",
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok || !response.body) {
+    const data = await response.json().catch(() => null);
+    throw new ApiError(
+      response.status,
+      data?.detail ?? "Could not load an answer.",
+    );
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  const claims: Claim[] = [];
+  let buffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const events = buffer.split(/\r?\n\r?\n/);
+      buffer = events.pop() ?? "";
+      for (const event of events) {
+        const lines = event.split(/\r?\n/);
+        const type = lines
+          .find((line) => line.startsWith("event:"))
+          ?.slice(6)
+          .trim();
+        const data = lines.find((line) => line.startsWith("data:"))?.slice(5);
+        if (!data) continue;
+        if (type === "done") return JSON.parse(data) as Reply;
+        if (type === "delta") {
+          const { index, claim }: { index: number; claim: Claim } =
+            JSON.parse(data);
+          claims[index] = {
+            ...claim,
+            answer: (claims[index]?.answer ?? "") + claim.answer,
+          };
+          update([...claims]);
+        }
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  throw new ApiError(
+    502,
+    "The stream ended early. Reload your library to reopen the saved conversation.",
+  );
+}
+
 function Exchange({ turn }: { turn: Turn }) {
   return (
     <article className="space-y-5">
@@ -82,9 +149,11 @@ export default function Study() {
   const [documentId, setDocumentId] = useState<string | null>(null);
   const [chatId, setChatId] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [partial, setPartial] = useState<Turn | null>(null);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState("Loading library…");
   const [error, setError] = useState("");
+  const mounted = useRef(false);
   const end = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -100,6 +169,7 @@ export default function Study() {
   }
 
   useEffect(() => {
+    mounted.current = true;
     let active = true;
     request<Library>("/study")
       .then((data) => {
@@ -112,12 +182,14 @@ export default function Study() {
         if (active) setPending("");
       });
     return () => {
+      mounted.current = false;
       active = false;
     };
   }, []);
   useEffect(() => {
-    if (turns.length) end.current?.scrollIntoView({ block: "nearest" });
-  }, [turns]);
+    if (turns.length || partial)
+      end.current?.scrollIntoView({ block: "nearest" });
+  }, [turns, partial]);
 
   function start(id: string | null) {
     setDocumentId(id);
@@ -151,7 +223,36 @@ export default function Study() {
     try {
       const form = new FormData();
       form.set("file", pdf);
-      const doc = await request<Material>("/study/documents", "POST", form);
+      const result = await request<Material | Job>(
+        "/study/documents",
+        "POST",
+        form,
+      );
+      let doc: Material;
+      if ("status" in result) {
+        setPending(
+          "PDF queued for indexing. You can leave and return to your library.",
+        );
+        const deadline = Date.now() + 15 * 60 * 1000;
+        while (true) {
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+          if (!mounted.current) return;
+          const job = await request<Job>("/study/jobs/" + result.job_id);
+          if (job.status === "ready" && job.document) {
+            doc = job.document;
+            break;
+          }
+          if (job.status === "failed")
+            throw new ApiError(422, job.detail ?? "Indexing failed.");
+          if (Date.now() > deadline)
+            throw new ApiError(
+              504,
+              "Indexing is taking longer than expected. Check your library later.",
+            );
+          if (job.status === "indexing")
+            setPending("Indexing your PDF in the background…");
+        }
+      } else doc = result;
       setLibrary((prev) => ({
         ...prev,
         documents: [doc, ...prev.documents.filter((d) => d.id !== doc.id)],
@@ -169,12 +270,18 @@ export default function Study() {
     setPending("Checking your sources…");
     setError("");
     try {
-      const reply = await request<Reply>("/study/ask", "POST", {
-        question: draft.trim(),
-        chat_id: chatId,
-        document_id: documentId,
-        previous_turn_id: turns.at(-1)?.id,
-      });
+      const reply = await readAnswer(
+        {
+          question: draft.trim(),
+          chat_id: chatId,
+          document_id: documentId,
+          previous_turn_id: turns.at(-1)?.id,
+        },
+        (claims) => {
+          setPending("Receiving verified answer…");
+          setPartial({ id: "partial", question: draft.trim(), claims });
+        },
+      );
       setChatId(reply.chat.id);
       setTurns((prev) => [...prev, reply.turn]);
       setDraft("");
@@ -188,6 +295,7 @@ export default function Study() {
     } catch (err) {
       fail(err);
     } finally {
+      setPartial(null);
       setPending("");
     }
   }
@@ -303,7 +411,7 @@ export default function Study() {
               role="log"
               aria-label="Conversation"
             >
-              {turns.length ? (
+              {turns.length || partial ? (
                 turns.map((t) => <Exchange key={t.id} turn={t} />)
               ) : (
                 <div className="flex min-h-full flex-col items-center justify-center text-center">
@@ -351,6 +459,7 @@ export default function Study() {
                   )}
                 </div>
               )}
+              {partial && <Exchange turn={partial} />}
               <div ref={end} />
             </div>
             <div className="px-4 pb-4 sm:px-6 sm:pb-6">

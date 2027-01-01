@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from .. import interview as iv
 from ..db import Answer, Evaluation, Interview
-from .runtime import db_retry, lease, llm_retry, refresh
+from .runtime import db_retry, lease, refresh
 
 
 class InterviewState(TypedDict, total=False):
@@ -157,13 +157,13 @@ class InterviewGraph:
             g = StateGraph(InterviewState)
             g.add_node("locate", self.locate, retry_policy=db_retry())
             g.add_node("wait_answer", self.wait_answer)
-            g.add_node("evaluate", self.evaluate, retry_policy=llm_retry())
+            g.add_node("evaluate", self.evaluate)
             g.add_node("record", self.record, retry_policy=db_retry())
             g.add_node("next_action", self.next_action, retry_policy=db_retry())
             g.add_node(
-                "interview_agent", self.interview_agent, retry_policy=llm_retry()
+                "interview_agent", self.interview_agent
             )
-            g.add_node("report", self.report, retry_policy=llm_retry())
+            g.add_node("report", self.report)
             g.add_edge(START, "locate")
             g.add_conditional_edges(
                 "locate",

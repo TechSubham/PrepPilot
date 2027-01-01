@@ -2,6 +2,7 @@ import json
 import re
 from collections import Counter
 from copy import deepcopy
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -325,6 +326,7 @@ def build(plan_id: UUID, data: Budget, user: CurrentUser, db: DB):
         raise HTTPException(409, "Finish the diagnostic first.")
     if not plan.schedule:
         plan.schedule = schedule(skills, data)
+        plan.assessment = {**plan.assessment, "scheduled_at": datetime.now(UTC).isoformat()}
         db.commit()
     return view(plan)
 

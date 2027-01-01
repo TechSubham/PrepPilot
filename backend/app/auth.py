@@ -10,7 +10,8 @@ from pydantic import BaseModel, EmailStr, Field, SecretStr
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
-from .db import DB, LoginSession, User
+from .db import DB, LoginSession, User, scope_study
+from .operations import limit
 
 COOKIE = "preppilot_session"
 TTL = timedelta(hours=1)
@@ -127,6 +128,8 @@ def current_user(request: Request, db: DB) -> User:
     )
     if not user:
         raise denied
+    limit(request, user.id)
+    scope_study(db, user.id)
     request.state.session_id = session_id
     return user
 

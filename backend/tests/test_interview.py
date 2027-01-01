@@ -2,12 +2,10 @@ import json
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from langgraph.types import RetryPolicy
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import interview
-from app.agents import interview_graph
 from app.config import Settings
 from app.db import Answer, Base, Question, SkillScore
 from app.main import create_app
@@ -128,9 +126,6 @@ def test_adaptive_interview(tmp_path, monkeypatch):
 
 
 def test_failures_resume_from_checkpoint(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        interview_graph, "llm_retry", lambda: RetryPolicy(max_attempts=1)
-    )
     app = create_app(Settings(database_url=f"sqlite:///{tmp_path}/fail.db"))
     Base.metadata.create_all(app.state.engine)
     calls = []

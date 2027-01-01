@@ -63,7 +63,7 @@ flowchart TD
 3. Extract pages individually. Normalize Unicode and whitespace, strip nulls and soft hyphens, and repair common words split by line-end hyphens. Skip blank pages while preserving one-based PDF page numbers. Printed page labels may differ.
 4. Work within one page at a time. For a window of 1,200 characters, recursively look for a break in the second half, trying paragraph, line, sentence and word boundaries before a hard cut. Start the next window 180 characters before the cut to preserve context. Final whitespace trimming can shorten the overlap.
 5. Send batches of up to 64 passages to `gemini-embedding-001` with task type `RETRIEVAL_DOCUMENT`. Each passage gets 768 numbers representing its meaning. Reject incomplete batches, incorrect dimensions, nonfinite values and zero vectors.
-6. Save the document and all chunks in one transaction only after embedding succeeds. An embedding failure leaves no partially indexed PDF. The application discards the original file bytes.
+6. Save the document and all chunks in one transaction only after embedding succeeds. An embedding failure leaves no partially indexed PDF. In worker mode, Redis holds the original bytes until completion or a one-hour expiry.
 
 ### Day 8 · Retrieval and answering
 
@@ -115,8 +115,18 @@ Next.js forwards these browser paths to FastAPI with the initial `/api` removed.
 | --- | --- | --- |
 | GET `/api/study` | None | Library and conversation list |
 | POST `/api/study/documents` | Multipart field `file` | Document ID, name and page count |
+| GET `/api/study/jobs/{job_id}` | Owner session | Queued, indexing, ready with document, or failed |
+| POST `/api/study/ask/stream` | Same body as ask | Verified answer deltas and a final saved reply over SSE |
 | POST `/api/study/ask` | JSON question and optional scope or chat IDs | Chat metadata and saved turn |
 | GET `/api/study/chats/{chat_id}` | Owned chat ID | Ordered turns and citations |
+
+With Celery enabled, PDF submission returns HTTP 202 with a job ID. Poll the
+job route until ready. The study page handles either upload mode. For SSE,
+POST with the application header and consume the fetch response stream. Each
+`delta` carries a zero-based claim index and a claim with the next text fragment.
+The `done` event carries the full saved chat and turn. The API checks verbatim
+quotes and rejects numbers unsupported by those quotes before sending text.
+These checks cannot guarantee that every interpretation is correct.
 
 For a new chat across the library, send `{"question":"How often are invoices backed up?"}`. Add `document_id` to restrict the chat to one PDF. For a follow-up, use the previous response's `chat.id` and `turn.id` as `chat_id` and `previous_turn_id`.
 
@@ -148,5 +158,5 @@ This is a small retrieval regression test. It does not measure overall answer ac
 - Gemini processes extracted text during indexing and embeds search queries. Groq processes questions, selected passages and limited history during answering. Only upload material you can share with both providers. The app stores cleaned passages and chats in Neon. There is no original PDF viewer or self-service deletion control in this version.
 - Image-only scans need OCR before upload. Diagram content and complicated table layouts may be missed by text extraction. Page references use physical PDF order.
 - A verified quote proves the passage exists. It cannot guarantee the model interpreted it correctly. Broad summaries are limited to the retrieved passages and can omit parts of a long paper.
-- Uploads run synchronously and use Gemini quota. Large files can hit timeouts or rate limits. Embedding failures can be retried. Switching embedding models or dimensions requires re-embedding existing documents.
+- Uploads run in Celery when configured and synchronously otherwise. Both use Gemini quota. Large files can hit timeouts or rate limits. Embedding failures can be retried. Switching embedding models or dimensions requires re-embedding existing documents.
 - Exact cosine search and on-demand English full-text search are intended for personal libraries. Benchmark latency before scaling to large collections. Only the semantic search is independent of the English keyword configuration.

@@ -19,12 +19,13 @@ from ..db import (
     DB,
     AgentThread,
     Document,
+    scope_study,
     Interview,
     Resume,
     Roadmap,
     SkillScore,
 )
-from .runtime import lease, llm_retry, refresh
+from .runtime import lease, refresh
 
 
 class Route(iv.StrictModel):
@@ -137,6 +138,7 @@ class Supervisor:
         question = state["messages"][-1]["content"][:1200]
         link = [{"label": "Open study assistant", "href": "/study"}]
         with Session(self.engine) as db:
+            scope_study(db, uid)
             has_docs = db.scalar(
                 select(Document.id)
                 .where(Document.user_id == uid, Document.digest.is_not(None))
@@ -146,6 +148,7 @@ class Supervisor:
             return reply("learning", "Add a study PDF so I can cite it.", link)
         vector = study.embed(self.settings, [question], query=True)[0]
         with Session(self.engine) as db:
+            scope_study(db, uid)
             passages = study.retrieve(db, uid, None, question, vector)
         claims = study.grounded(self.settings, question, history(state), passages)
         text = "\n\n".join(
@@ -205,10 +208,10 @@ class Supervisor:
     def graph(self):
         if self._graph is None:
             g = StateGraph(ChatState)
-            g.add_node("supervisor", self.supervisor, retry_policy=llm_retry())
+            g.add_node("supervisor", self.supervisor)
             names = ["resume", "interview", "learning", "roadmap", "clarify"]
             for name in names:
-                g.add_node(name, getattr(self, name), retry_policy=llm_retry())
+                g.add_node(name, getattr(self, name))
                 g.add_edge(name, END)
             g.add_edge(START, "supervisor")
             g.add_conditional_edges("supervisor", lambda s: s["agent"], names)

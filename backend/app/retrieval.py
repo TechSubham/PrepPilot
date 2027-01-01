@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import Settings
+from .operations import provider_call, usage
 from .db import Document, DocumentChunk
 
 MODEL = "gemini-embedding-001"
@@ -70,11 +71,12 @@ def embed(
     vectors = []
     try:
         with genai.Client(
-            api_key=key.get_secret_value(), http_options={"timeout": 30000}
+            api_key=key.get_secret_value(), http_options={"timeout": 30000, "retry_options": {"attempts": 1}}
         ) as client:
             for start in range(0, len(texts), 64):
                 batch = texts[start : start + 64]
-                response = client.models.embed_content(
+                response = provider_call(
+                    client.models.embed_content,
                     model=MODEL,
                     contents=batch,
                     config={
@@ -84,6 +86,19 @@ def embed(
                         "output_dimensionality": DIMENSIONS,
                     },
                 )
+                meta = getattr(response, "usage_metadata", None)
+                total = getattr(meta, "total_token_count", None)
+                count = getattr(meta, "prompt_token_count", None)
+                if count is None:
+                    count = total
+                if count is None and response.embeddings:
+                    stats = [getattr(getattr(item, "statistics", None), "token_count", None)
+                             for item in response.embeddings]
+                    if None not in stats:
+                        count = sum(stats)
+                usage(settings, "gemini", MODEL, count, total=total,
+                      characters=getattr(getattr(response, "metadata", None),
+                                         "billable_character_count", None))
                 if not response.embeddings or len(response.embeddings) != len(batch):
                     raise ValueError("Incomplete embedding batch")
                 for item in response.embeddings:

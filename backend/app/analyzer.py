@@ -14,6 +14,7 @@ from sqlalchemy import JSON, select
 
 from .auth import CurrentUser, require_app_header
 from .config import Settings
+from .operations import provider_call, usage
 from .db import DB, JobDescription, Resume
 
 router = APIRouter(
@@ -148,8 +149,14 @@ def generate(
                 "User-Agent": "PrepPilot/1.0",
             },
         )
-        with urlopen(request, timeout=45) as response:
-            reply = json.load(response)
+        def fetch():
+            with urlopen(request, timeout=30) as response:
+                return json.load(response)
+
+        reply = provider_call(fetch)
+        counts = reply.get("usage") or {}
+        usage(settings, "groq", settings.groq_model, counts.get("prompt_tokens"),
+              counts.get("completion_tokens"), counts.get("total_tokens"))
         return reply["choices"][0]["message"]["content"] or ""
     except HTTPError as error:
         if error.code == 400:
@@ -165,7 +172,7 @@ def generate(
         if error.code in (401, 403):
             raise HTTPException(502, "Groq denied access. Check the API key and model permissions.") from None
         raise HTTPException(502, "Groq could not complete the request. Check the model and quota.") from None
-    except (URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
+    except (URLError, TimeoutError, ConnectionError, ValueError, KeyError, IndexError, TypeError):
         raise HTTPException(
             502,
             "Groq could not complete the request. Check the API key, model and quota.",

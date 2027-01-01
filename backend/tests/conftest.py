@@ -6,3 +6,5 @@ os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["MIGRATION_DATABASE_URL"] = ""
 os.environ["JWT_SECRET"] = secrets.token_urlsafe(48)
 os.environ["COOKIE_SECURE"] = "false"
+os.environ["REDIS_URL"] = ""
+os.environ["CELERY_BROKER_URL"] = ""

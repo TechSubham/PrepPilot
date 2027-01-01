@@ -15,18 +15,11 @@ from sqlalchemy import or_, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-# Longer than one node's worst case (three 45 s model calls).
-LEASE = timedelta(seconds=180)
+# Allow for structured-output corrections and bounded provider retries.
+LEASE = timedelta(minutes=6)
 
 
-def transient(error: Exception) -> bool:
-    return isinstance(error, HTTPException) and error.status_code in (429, 502)
-
-
-def llm_retry() -> RetryPolicy:
-    return RetryPolicy(max_attempts=3, initial_interval=2.0, retry_on=transient)
-
-
+# Tenacity owns model retries. Replaying a failed node here would multiply calls.
 def db_retry() -> RetryPolicy:
     # Safe because every writing node is idempotent.
     return RetryPolicy(max_attempts=3, initial_interval=0.5, retry_on=OperationalError)

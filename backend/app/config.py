@@ -18,8 +18,16 @@ class Settings(BaseSettings):
     migration_database_url: SecretStr | None = None
     jwt_secret: SecretStr = Field(min_length=32)
     cookie_secure: bool = False
+    redis_url: SecretStr | None = None
+    celery_broker_url: SecretStr | None = None
+    ai_requests_per_minute: int = Field(default=30, ge=1, le=10000)
+    cache_ttl_seconds: int = Field(default=600, ge=1, le=86400)
+    gemini_embedding_usd_per_million: float | None = Field(default=None, ge=0)
+    groq_input_usd_per_million: float | None = Field(default=None, ge=0)
+    groq_output_usd_per_million: float | None = Field(default=None, ge=0)
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-helium"  # Accepted for compatibility with existing .env files.
+    brave_search_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
     groq_model: str = "openai/gpt-oss-20b"
 

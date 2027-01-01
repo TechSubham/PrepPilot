@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import re
@@ -5,14 +6,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import insert, select
 from sqlalchemy.exc import IntegrityError
 
 from .analyzer import StrictModel, generate, pdf_pages
 from .auth import CurrentUser, require_app_header
 from .db import DB, Document, DocumentChunk, StudyChat, StudyTurn
+from . import jobs, operations
 from .retrieval import MODEL_TAG, Passage, chunks, embed, retrieve
 
 router = APIRouter(
@@ -30,11 +34,30 @@ class Ask(BaseModel):
     document_id: UUID | None = None
     previous_turn_id: UUID | None = None
 
+    @model_validator(mode="after")
+    def valid_parent(self):
+        if self.previous_turn_id and not self.chat_id:
+            raise ValueError("A previous turn requires a conversation.")
+        return self
+
 
 class Claim(StrictModel):
     answer: str = Field(min_length=1, max_length=1500)
     source: int = Field(ge=1)
     quote: str = Field(min_length=5, max_length=600)
+
+
+class Citation(StrictModel):
+    answer: str = Field(min_length=1, max_length=1500)
+    chunk_id: str = Field(min_length=1)
+    document_id: str
+    file_name: str
+    page: int = Field(ge=1)
+    quote: str = Field(min_length=5, max_length=600)
+
+
+class VerifiedAnswer(StrictModel):
+    claims: list[Citation] = Field(max_length=6)
 
 
 class GroundedAnswer(StrictModel):
@@ -49,6 +72,11 @@ For each supported point give a concise, directly useful answer in the user's la
 a 1-based source number and a short continuous verbatim supporting quote from that source.
 Every factual detail must follow from its quote. Do not invent facts or page numbers.
 Use plain text without markdown or inline citations. For summaries cover several important points."""
+
+
+def quantities(text):
+    # Reject invented numeric values even when the model copies a real quote.
+    return set(re.findall(r"(?<![\w.])\d+(?:[.,]\d+)*%?", text))
 
 
 def grounded(settings, question, history, passages: list[Passage]):
@@ -78,6 +106,7 @@ def grounded(settings, question, history, passages: list[Passage]):
                 if (
                     len(quote) < 5
                     or quote not in " ".join(p.content.split())
+                    or not quantities(claim.answer).issubset(quantities(quote))
                     or not claim.answer.strip()
                     or "\x00" in claim.answer
                 ):
@@ -131,8 +160,43 @@ def library(user: CurrentUser, db: DB):
 
 
 @router.post("/documents")
-def upload(file: UploadFile, request: Request, user: CurrentUser, db: DB):
-    uid = user.id
+def upload(file: UploadFile, request: Request, response: Response, user: CurrentUser, db: DB):
+    state = request.app.state
+    if state.queue is not None:
+        raw = file.file.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            raise HTTPException(413, "PDF exceeds 15 MiB.")
+        if not raw.startswith(b"%PDF-"):
+            raise HTTPException(415, "Upload a PDF file.")
+        uid = user.id
+        db.rollback()
+        response.status_code = 202
+        return jobs.enqueue(state.redis, state.queue, uid,
+                            Path(file.filename or "Study material.pdf").name[:255], raw)
+    return index_pdf(file, state.settings, user.id, db)
+
+
+@router.get("/jobs/{job_id}")
+def status(job_id: UUID, request: Request, user: CurrentUser, db: DB):
+    store = request.app.state.redis
+    try:
+        raw = store.get(f"pp:pdf:{user.id}:{job_id}") if store is not None else None
+    except Exception:
+        raise HTTPException(503, "Cannot check indexing progress. Try again.") from None
+    if not raw:
+        raise HTTPException(404, "PDF job not found or expired.")
+    result = json.loads(raw)
+    if result["status"] == "ready":
+        doc = db.scalar(select(Document).where(
+            Document.id == UUID(result["document_id"]), Document.user_id == user.id
+        ))
+        if doc is None:
+            raise HTTPException(404, "PDF no longer available.")
+        return {"status": "ready", "document": document_view(doc)}
+    return result
+
+
+def index_pdf(file, settings, uid, db):
     if file.size and file.size > MAX_BYTES:
         raise HTTPException(413, "PDF exceeds 15 MiB.")
     digest = hashlib.sha256(file.file.read(MAX_BYTES + 1)).hexdigest()
@@ -150,7 +214,7 @@ def upload(file: UploadFile, request: Request, user: CurrentUser, db: DB):
         raise HTTPException(
             422, "No readable text. Run OCR on scanned pages before uploading."
         )
-    vectors = embed(request.app.state.settings, [content for _, content in pieces])
+    vectors = embed(settings, [content for _, content in pieces])
     doc = Document(
         user_id=uid,
         file_name=Path(file.filename or "Study material.pdf").name[:255],
@@ -238,12 +302,13 @@ def ask(data: Ask, request: Request, user: CurrentUser, db: DB):
             raise HTTPException(409, "Start a new conversation to change sources.")
         doc_id = chat.document_id
         history = recent(db, chat.id, data.previous_turn_id)
-    source = select(Document.id).where(
+    source = select(Document.id, Document.digest).where(
         Document.user_id == uid, Document.digest.is_not(None)
     )
     if doc_id:
         source = source.where(Document.id == doc_id)
-    if db.scalar(source.limit(1)) is None:
+    documents = [(str(i), digest) for i, digest in db.execute(source.order_by(Document.id))]
+    if not documents:
         raise HTTPException(404, "Choose an indexed PDF from your library.")
     db.rollback()
     settings = request.app.state.settings
@@ -254,10 +319,18 @@ def ask(data: Ask, request: Request, user: CurrentUser, db: DB):
     ):
         last = history[-1]
         query += f"\nPrevious topic: {last['question'][:300]} {last['answer'][:200]}"
-    vector = embed(settings, [query], query=True)[0]
-    passages = retrieve(db, uid, doc_id, query, vector)
-    db.rollback()
-    claims = grounded(settings, data.question, history, passages)
+    store = request.app.state.redis
+    key = operations.cache_key(settings, uid, documents, data.question, history, MODEL_TAG)
+    claims = operations.cached(store, settings, key, VerifiedAnswer)
+    if claims is None:
+        vector = embed(settings, [query], query=True)[0]
+        passages = retrieve(db, uid, doc_id, query, vector)
+        db.rollback()
+        claims = grounded(settings, data.question, history, passages)
+        verified = VerifiedAnswer.model_validate({"claims": claims})
+        operations.remember(store, settings, key, verified)
+    else:
+        operations.log.info("study_cache_hit")
     if data.chat_id:
         chat = owned_chat(db, uid, data.chat_id, lock=True)
         recent(db, chat.id, data.previous_turn_id)
@@ -280,3 +353,24 @@ def ask(data: Ask, request: Request, user: CurrentUser, db: DB):
     db.add(turn)
     db.commit()
     return {"chat": chat_view(chat), "turn": turn_view(turn)}
+
+
+@router.post("/ask/stream")
+def stream(data: Ask, request: Request, user: CurrentUser, db: DB):
+    # Verify every quote and commit the turn before exposing any text to the client.
+    reply = jsonable_encoder(ask(data, request, user, db))
+    db.rollback()
+
+    async def events():
+        for index, claim in enumerate(reply["turn"]["claims"]):
+            for offset in range(0, len(claim["answer"]), 48):
+                part = {**claim, "answer": claim["answer"][offset:offset + 48]}
+                payload = {"index": index, "claim": part}
+                yield f"event: delta\ndata: {json.dumps(payload)}\n\n"
+                await asyncio.sleep(0.025)
+        yield f"event: done\ndata: {json.dumps(reply)}\n\n"
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"},
+    )

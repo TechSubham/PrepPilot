@@ -256,3 +256,20 @@ class AgentThread(Leased, UserRecord, Base):
     __tablename__ = "agent_threads"
 
     title: Mapped[str] = mapped_column(String(100))
+
+
+def scope_study(db: Session, uid: UUID) -> None:
+    """Keep the authenticated user local to each transaction, including after rollback."""
+    from sqlalchemy import event, text
+
+    if db.get_bind().dialect.name != "postgresql":
+        return
+
+    def set_user(session, transaction, connection):
+        connection.execute(
+            text("SELECT set_config('preppilot.user_id', :uid, true)"), {"uid": str(uid)}
+        )
+
+    if db.in_transaction():
+        set_user(db, None, db.connection())
+    event.listen(db, "after_begin", set_user)

@@ -32,6 +32,11 @@ type Turn = {
     | null;
 };
 type Session = {
+  source: {
+    repository: string;
+    commit: string;
+    files: Record<string, number>;
+  } | null;
   id: string;
   title: string;
   total: number;
@@ -70,6 +75,7 @@ const field = "mt-2 block w-full rounded-lg border bg-white p-3 text-sm";
 const kinds = [
   ["technical", "Technical"],
   ["hr", "HR"],
+  ["github", "GitHub repository"],
   ["project", "Project-based"],
   ["resume", "Resume-based"],
   ["job", "Job description-based"],
@@ -238,6 +244,7 @@ export default function InterviewPage() {
         difficulty: form.get("difficulty"),
         questions: Number(form.get("questions")),
         focus: form.get("focus"),
+        ...(kind === "github" && { repository_url: form.get("repository_url") }),
       }),
     );
   }
@@ -377,6 +384,24 @@ export default function InterviewPage() {
                   />
                 </label>
               </div>
+              {kind === "github" && (
+                <label className="mt-4 block text-sm font-medium">
+                  Public GitHub repository URL
+                  <input
+                    className={field}
+                    name="repository_url"
+                    type="url"
+                    required
+                    maxLength={200}
+                    placeholder="https://github.com/owner/repository"
+                  />
+                  <span className="mt-2 block font-normal text-muted-foreground">
+                    PrepPilot saves selected code excerpts with this interview and
+                    sends them to Groq for questions and grading. Choose a public
+                    project you can share and check it for secrets first.
+                  </span>
+                </label>
+              )}
               <label className="my-4 block text-sm font-medium">
                 {kind === "topic"
                   ? "Topic"
@@ -401,7 +426,7 @@ export default function InterviewPage() {
                 </p>
               )}
               <Button type="submit" disabled={busy}>
-                Start interview
+                {busy && kind === "github" ? "Reading code and preparing a question…" : "Start interview"}
               </Button>
             </form>
             {overview.history.length > 0 && (
@@ -447,6 +472,28 @@ export default function InterviewPage() {
                 {session.completed ? "All interviews" : "Pause and exit"}
               </Button>
             </div>
+            {session.source && (
+              <details className="rounded-xl border bg-white px-4 py-3 text-sm">
+                <summary className="cursor-pointer font-medium">
+                  {Object.keys(session.source.files).length} source files at commit{" "}
+                  <code>{session.source.commit.slice(0, 7)}</code>
+                </summary>
+                <ul className="mt-2 space-y-1">
+                  {Object.entries(session.source.files).map(([path, line]) => (
+                    <li key={path}>
+                      <a
+                        className="break-all text-primary underline underline-offset-2"
+                        href={`https://github.com/${session.source!.repository}/blob/${session.source!.commit}/${path.split("/").map(encodeURIComponent).join("/")}#L${line}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {path}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {/* The adaptive path: each step shows its level and result. */}
             <ol className="flex flex-wrap gap-2" aria-label="Interview path">
               {session.turns.map((turn, i) => (

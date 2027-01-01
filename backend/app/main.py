@@ -1,3 +1,4 @@
+from time import monotonic
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -8,11 +9,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 
-from . import analyzer, auth, interview, roadmap, study, tasks
+from . import analyzer, auth, interview, progress, roadmap, study, tasks
 from .agents import supervisor
 from .agents.interview_graph import InterviewGraph
 from .agents.runtime import Checkpoints
 from .config import Settings
+from .jobs import queue
+from .operations import log, redis_client
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -29,11 +32,17 @@ def create_app(settings: Settings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(api: FastAPI):
         yield
+        if api.state.redis is not None:
+            api.state.redis.close()
+        if api.state.queue is not None:
+            api.state.queue.close()
         checkpoints.close()
         engine.dispose()
 
     api = FastAPI(title="PrepPilot AI", lifespan=lifespan)
     api.state.settings = settings
+    api.state.redis = redis_client(settings)
+    api.state.queue = queue(settings) if settings.celery_broker_url else None
     api.state.engine = engine
     checkpoints = Checkpoints(settings)
     api.state.interviews = InterviewGraph(engine, settings, checkpoints)
@@ -48,7 +57,15 @@ def create_app(settings: Settings) -> FastAPI:
 
     @api.middleware("http")
     async def prevent_caching(request: Request, call_next):
-        response = await call_next(request)
+        start = monotonic()
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            log.error("request_failed method=%s error=%s", request.method, type(exc).__name__)
+            raise
+        route = getattr(request.scope.get("route"), "path", "unknown")
+        log.info("request method=%s route=%s status=%d elapsed_ms=%.1f",
+                 request.method, route, response.status_code, (monotonic() - start) * 1000)
         response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -70,6 +87,7 @@ def create_app(settings: Settings) -> FastAPI:
     api.include_router(analyzer.router)
     api.include_router(tasks.router)
     api.include_router(roadmap.router)
+    api.include_router(progress.router)
     api.include_router(study.router)
     api.include_router(interview.router)
     api.include_router(supervisor.router)

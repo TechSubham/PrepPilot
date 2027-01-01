@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.db import Document, DocumentChunk, User
+from app.db import Document, DocumentChunk, User, scope_study
 from app.retrieval import MODEL_TAG, embed, retrieve
 
 PAGES = [
@@ -45,6 +45,7 @@ def main():
         user = User(email=f"{uuid4()}@example.invalid", password_hash="fixture")
         db.add(user)
         db.flush()
+        scope_study(db, user.id)
         doc = Document(
             user_id=user.id,
             file_name="fixture.pdf",

@@ -1,0 +1,3 @@
+# Install after uv sync --locked, in both the API and worker environments.
+redis>=5.3.1,<6
+celery[redis]>=5.5,<6
