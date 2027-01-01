@@ -8,6 +8,8 @@ import "@fontsource/dm-sans/latin-600.css";
 import "@fontsource/dm-sans/latin-700.css";
 import "./globals.css";
 import "./workspace.css";
+import "./glass.css";
+import { WorkspaceNavigation } from "@/components/workspace-navigation";
 
 export const metadata: Metadata = {
   title: "PrepPilot AI",
@@ -18,7 +20,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${GeistMono.variable} antialiased`}>
-      <body>{children}</body>
+      <body>
+        <WorkspaceNavigation />
+        {children}
+      </body>
     </html>
   );
 }

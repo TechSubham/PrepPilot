@@ -12,6 +12,7 @@ import {
   Flag,
   LoaderCircle,
 } from "lucide-react";
+import { DropSwitch } from "@/components/drop-switch";
 import { Skeleton } from "@/components/feed";
 import { Workspace, Meter } from "@/components/workspace-header";
 import { Button } from "@/components/ui/button";
@@ -337,14 +338,7 @@ export default function RoadmapPage() {
                       total={plan.schedule.length}
                     />
                   </div>
-                  <button
-                    type="button"
-                    aria-pressed={remaining}
-                    className="rounded-full border px-4 py-2 text-sm font-medium aria-pressed:bg-primary aria-pressed:text-white"
-                    onClick={() => setRemaining(!remaining)}
-                  >
-                    Unfinished only
-                  </button>
+                  <DropSwitch label="Unfinished only" checked={remaining} change={setRemaining} />
                   {plan.skills.some(
                     (s) => !plan.schedule.some((t) => t.skill === s.name),
                   ) && (

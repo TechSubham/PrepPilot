@@ -35,6 +35,15 @@ class User(Base):
     target_role: Mapped[str | None] = mapped_column(String(200))
 
 
+class PracticeSlot(Base):
+    __tablename__ = "practice_slots"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Receipt(Base):
     __tablename__ = "submission_receipts"
 

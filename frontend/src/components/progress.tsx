@@ -8,12 +8,10 @@ import {
   BookOpen,
   FileSearch,
   Route,
-  ArrowRight,
   ChartNoAxesCombined,
   Target,
   Layers,
   CircleCheck,
-  Mic,
   BookOpenCheck,
   CalendarDays,
   CirclePlay,
@@ -29,7 +27,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Summit } from "./summit";
+import { PracticeDeck } from "./practice-deck";
 import { Meter } from "./workspace-header";
 import { Button } from "@/components/ui/button";
 import { request, errorMessage, page, mergeRows } from "@/lib/account";
@@ -159,33 +157,7 @@ function Overview({ data }: { data: Progress }) {
   ] as const;
   return (
     <>
-      <section className="mountain-banner enter">
-        <Summit />
-        <div>
-          <h2 className="display-text">
-            {paused
-              ? "Pick up where you left off."
-              : skills
-                ? "Welcome back."
-                : "Ready to practice?"}
-          </h2>
-          <p>
-            {paused
-              ? paused.title
-              : skills
-                ? "Practice again or review your latest results."
-                : "Start a mock interview to get your first score and feedback."}
-          </p>
-          <Link
-            className="action-link"
-            href={paused ? "/interview?id=" + paused.id : "/interview"}
-          >
-            <Mic />
-            {paused ? "Resume interview" : "Start mock interview"}
-            <ArrowRight />
-          </Link>
-        </div>
-      </section>
+      <PracticeDeck paused={paused} hasSkills={!!skills} />
       <div className="metric-grid stagger">
         {!skills && !total
           ? shortcuts.map(({ label, icon: Icon, href, tone, note }) => (
@@ -765,7 +737,20 @@ export function ProgressDashboard() {
           }
         />
       </div>
-      {!!data.skills.length && <Analysis skills={data.skills} />}
+      {data.skills.length ? (
+        <Analysis skills={data.skills} />
+      ) : (
+        <section id="skills" className={panel}>
+          <h2 className={heading}>Skills & revision</h2>
+          <p id="revision" className={sub + " my-2"}>
+            Finish a mock interview to see your topic scores and get revision
+            notes.
+          </p>
+          <Link className={link} href="/interview">
+            Practice an interview →
+          </Link>
+        </section>
+      )}
       <section id="history" className={panel + " scroll-mt-5"}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className={heading}>Interview history</h2>

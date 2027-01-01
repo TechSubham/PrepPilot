@@ -95,7 +95,7 @@ export default function Dashboard() {
       </Workspace>
     );
   return (
-    <Workspace current="/dashboard" title="Dashboard" email={user.email}>
+    <Workspace current="/dashboard" title="Dashboard">
       <div className="space-y-5">
         <ProgressDashboard />
         <div className="grid items-start gap-5 xl:grid-cols-2">

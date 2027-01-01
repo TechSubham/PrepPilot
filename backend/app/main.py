@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.exc import OperationalError
 
-from . import analyzer, auth, interview, progress, roadmap, study, tasks
+from . import analyzer, auth, interview, practice, progress, roadmap, study, tasks
 from .agents import supervisor
 from .agents.interview_graph import InterviewGraph
 from .agents.runtime import Checkpoints
@@ -118,6 +118,7 @@ def create_app(settings: Settings) -> FastAPI:
     api.include_router(analyzer.router)
     api.include_router(tasks.router)
     api.include_router(roadmap.router)
+    api.include_router(practice.router)
     api.include_router(progress.router)
     api.include_router(study.router)
     api.include_router(interview.router)

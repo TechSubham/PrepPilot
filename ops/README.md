@@ -20,7 +20,7 @@ existing services can create an additional bill.
 
 If pre-deploy commands are unavailable, run preparation once from a trusted release
 environment using the same backend build and direct connection before switching
-traffic. This upgrades Alembic through `d7818a32bc11` and creates LangGraph tables.
+traffic. This upgrades Alembic through `e32b8a865fe1` and creates LangGraph tables.
 Keep DDL out of replica startup. A separate migration owner needs to grant the
 runtime role access to the application and checkpoint tables and sequences.
 Plan an appropriate maintenance window for the first index build on large tables.
