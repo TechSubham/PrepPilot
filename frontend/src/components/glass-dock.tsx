@@ -15,7 +15,6 @@ import {
   BookOpen,
   CalendarDays,
   ChartNoAxesCombined,
-  ClipboardCheck,
   FileSearch,
   History,
   LayoutDashboard,
@@ -37,7 +36,6 @@ export const sections = [
 ] as const;
 export const shortcuts = [
   ["/dashboard#history", "Interview history", History],
-  ["/dashboard#tasks", "My tasks", ClipboardCheck],
   ["/dashboard#analyzer", "Resume & job", FileSearch],
   ["/status", "System status", Activity],
 ] as const;

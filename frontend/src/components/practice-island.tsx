@@ -5,6 +5,7 @@ import { CalendarClock, Check, ChevronDown, Mic, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type RefObject,
@@ -13,6 +14,12 @@ import { ApiError, errorMessage, request } from "@/lib/account";
 import { countdown, localMinute } from "@/lib/motion";
 
 type Booking = { starts_at: string | null; email: string };
+
+const bookingEvent = "preppilot:open-booking";
+
+export function openInterviewBooking() {
+  window.dispatchEvent(new Event(bookingEvent));
+}
 
 export function PracticeIsland({
   open,
@@ -91,6 +98,26 @@ export function PracticeIsland({
     setEditing(true);
     setConfirmed(false);
   }
+  function show() {
+    setConfirmed(false);
+    if (booked) {
+      setError("");
+      setEditing(false);
+    } else edit();
+    toggle(true);
+  }
+
+  // The analyzer is below the fold. Move keyboard focus to the sticky scheduler
+  // without scrolling the student's analysis out of view.
+  const openFromResults = useEffectEvent(() => {
+    trigger.current?.focus({ preventScroll: true });
+    if (!open) show();
+  });
+  useEffect(() => {
+    window.addEventListener(bookingEvent, openFromResults);
+    return () => window.removeEventListener(bookingEvent, openFromResults);
+  }, []);
+
   function close() {
     toggle(false);
     trigger.current?.focus({ preventScroll: true });
@@ -138,18 +165,7 @@ export function PracticeIsland({
                 ? "View booked mock interview"
                 : "Book mock interview"
           }
-          onClick={() => {
-            if (open) {
-              close();
-              return;
-            }
-            setConfirmed(false);
-            if (booked) {
-              setError("");
-              setEditing(false);
-            } else edit();
-            toggle(true);
-          }}
+          onClick={open ? close : show}
         >
           {booked ? <i className="slot-signal" /> : <CalendarClock size={16} />}
           <span>{booked ? countdown(start - now, false) : "Book mock"}</span>
