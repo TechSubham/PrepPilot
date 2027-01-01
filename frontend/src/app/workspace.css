@@ -672,11 +672,10 @@
   margin: 1rem 0 2rem;
   width: 4.35rem;
   height: 4.35rem;
-  background: linear-gradient(145deg, #ffebce, #d6895b);
+  background: #faf6ed;
   box-shadow:
     0 7px 28px #b55a2050,
     inset 0 2px 4px #fff7;
-  color: #642e19;
   border-radius: 50%;
 }
 .study-art {

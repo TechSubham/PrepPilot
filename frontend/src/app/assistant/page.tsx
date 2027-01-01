@@ -1,7 +1,9 @@
 "use client";
 import { More, Skeleton, useDebouncedSearch } from "@/components/feed";
 
+import Image from "next/image";
 import Link from "next/link";
+import logo from "@/components/brand-mark.svg";
 import {
   useCallback,
   useMemo,
@@ -15,7 +17,6 @@ import {
   BookOpen,
   CodeXml,
   MessageCircle,
-  Send,
   Sparkles,
   Target,
 } from "lucide-react";
@@ -198,7 +199,13 @@ export default function AssistantPage() {
           {!chat && !sending && (
             <div className="flex min-h-full flex-col items-center justify-center text-center">
               <div className="orbit">
-                <Send aria-hidden="true" size={32} strokeWidth={1.5} />
+                <Image
+                  src={logo}
+                  alt=""
+                  width={68}
+                  height={44}
+                  className="h-auto w-[94%]"
+                />
               </div>
               <h2 className="display-text">
                 What shall we <em className="text-copper">practice?</em>
