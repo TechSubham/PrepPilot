@@ -617,17 +617,6 @@
   .glass-dock {
     --button: 3.25rem;
   }
-  .flight-inner > a {
-    font-size: 1.48rem;
-    gap: 0.4rem;
-  }
-  .flight-inner > a img {
-    width: 2rem;
-    height: 2rem;
-  }
-  .flight-inner > a > span {
-    font-size: inherit;
-  }
   .flight-tools {
     gap: 0.5rem;
   }
@@ -659,9 +648,6 @@
   .flight-inner {
     column-gap: 0.3rem;
   }
-  .flight-inner > a > span span {
-    display: none;
-  }
   .island-anchor {
     --width: 6.8rem;
   }
@@ -669,7 +655,7 @@
     font-size: 0.7rem;
   }
 }
-@media (width < 21.5rem) {
+@media (width < 20rem) {
   .flight-inner > a > span {
     display: none;
   }

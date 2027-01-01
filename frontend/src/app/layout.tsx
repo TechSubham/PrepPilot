@@ -12,7 +12,7 @@ import "./glass.css";
 import { WorkspaceNavigation } from "@/components/workspace-navigation";
 
 export const metadata: Metadata = {
-  title: "PrepPilot AI",
+  title: "PrepPilot",
   description:
     "Practice interviews based on your resume, projects and target role. Review feedback and plan your next session.",
 };

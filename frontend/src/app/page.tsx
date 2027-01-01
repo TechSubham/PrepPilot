@@ -282,7 +282,7 @@ export default function Home() {
         </section>
       </main>
       <footer className="landing-width flex items-center justify-between py-7 text-sm text-muted-foreground">
-        <span>PrepPilot AI</span>
+        <span>PrepPilot</span>
         <Link href="/status" className="hover:underline">
           System status ↗
         </Link>

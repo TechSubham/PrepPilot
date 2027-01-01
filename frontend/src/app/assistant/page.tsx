@@ -130,7 +130,7 @@ export default function AssistantPage() {
   return (
     <Workspace current="/assistant" title="Assistant">
       <ChatLayout
-        title={chat?.title || "PrepPilot AI"}
+        title={chat?.title || "PrepPilot"}
         label="Conversations"
         disabled={busy}
         onNew={() => {
