@@ -4,6 +4,15 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
+  BookOpen,
+  FileSearch,
+  Route,
+  ArrowRight,
+  ChartNoAxesCombined,
+  Target,
+  Layers,
+  CircleCheck,
+  Mic,
   BookOpenCheck,
   CalendarDays,
   CirclePlay,
@@ -19,6 +28,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { Summit } from "./summit";
+import { Loading, Meter } from "./workspace-header";
 import { Button } from "@/components/ui/button";
 import { request, errorMessage } from "@/lib/account";
 
@@ -52,10 +63,10 @@ type Notes = {
   exercise: string;
 };
 
-const panel = "min-w-0 rounded-2xl border bg-white p-5 shadow-xs sm:p-6";
-const heading = "text-lg font-semibold tracking-tight";
+const panel = "panel";
+const heading = "panel-title";
 const sub = "text-sm leading-6 text-muted-foreground";
-const link = "text-sm font-semibold text-primary hover:underline";
+const link = "text-sm font-semibold text-copper hover:underline";
 const picker =
   "min-w-0 max-w-full rounded-lg border bg-white px-3 py-2 text-sm";
 const date = (at: string) =>
@@ -84,25 +95,154 @@ function Change({ skill }: { skill: Skill }) {
   );
 }
 
+function Overview({ data }: { data: Progress }) {
+  const paused = data.history.find((h) => h.score === null);
+  const skills = data.skills.length;
+  const strong = data.skills.filter((s) => !s.weak).length;
+  const done = data.today?.tasks.filter((t) => t.completed).length ?? 0;
+  const total = data.today?.tasks.length ?? 0;
+  const shortcuts = [
+    {
+      label: "Resume & job",
+      icon: FileSearch,
+      href: "#analyzer",
+      tone: "clay",
+      note: "Analyze your profile",
+    },
+    {
+      label: "Study library",
+      icon: BookOpen,
+      href: "/study",
+      tone: "green",
+      note: "Ask questions about your PDFs",
+    },
+    {
+      label: "Roadmap",
+      icon: Route,
+      href: "/roadmap",
+      tone: "honey",
+      note: "Plan your daily practice",
+    },
+  ] as const;
+  const metrics = [
+    {
+      label: "Preparation score",
+      icon: Target,
+      value: data.overall === null ? "—" : data.overall + "%",
+      tone: "clay",
+      href: "#progress",
+      note: skills
+        ? "Across " + skills + (skills === 1 ? " topic" : " topics")
+        : "No scores yet",
+    },
+    {
+      label: "Skills on track",
+      icon: Layers,
+      value: skills ? strong : "—",
+      tone: "green",
+      href: skills ? "#skills" : "/roadmap",
+      note: skills ? "Scored 60% or higher" : "Take a diagnostic",
+    },
+    {
+      label: "Daily progress",
+      icon: CircleCheck,
+      value: total ? done + "/" + total : "—",
+      tone: "honey",
+      href: "#today",
+      note: total
+        ? done === total
+          ? "All tasks complete"
+          : "Roadmap tasks done"
+        : "No tasks scheduled",
+    },
+  ] as const;
+  return (
+    <>
+      <section className="mountain-banner enter">
+        <Summit />
+        <div>
+          <h2 className="display-text">
+            {paused
+              ? "Pick up where you left off."
+              : skills
+                ? "Welcome back."
+                : "Ready to practice?"}
+          </h2>
+          <p>
+            {paused
+              ? paused.title
+              : skills
+                ? "Practice again or review your latest results."
+                : "Start a mock interview to get your first score and feedback."}
+          </p>
+          <Link
+            className="action-link"
+            href={paused ? "/interview?id=" + paused.id : "/interview"}
+          >
+            <Mic />
+            {paused ? "Resume interview" : "Start mock interview"}
+            <ArrowRight />
+          </Link>
+        </div>
+      </section>
+      <div className="metric-grid stagger">
+        {!skills && !total
+          ? shortcuts.map(({ label, icon: Icon, href, tone, note }) => (
+              <Link key={label} href={href} className="panel lift">
+                <span className="icon-box" data-tone={tone}>
+                  <Icon />
+                </span>
+                <span>
+                  <strong className="block text-sm font-semibold">
+                    {label}
+                  </strong>
+                  <span className="text-xs text-muted-foreground">{note}</span>
+                </span>
+                <ArrowUpRight className="ml-auto size-4 shrink-0 self-start text-muted-foreground" />
+              </Link>
+            ))
+          : metrics.map(({ label, icon: Icon, value, tone, href, note }) => (
+              <Link key={label} href={href} className="panel lift">
+                <span className="icon-box" data-tone={tone}>
+                  <Icon />
+                </span>
+                <span>
+                  <span className="text-sm font-medium">{label}</span>
+                  <strong className="block text-[1.85rem] leading-tight tracking-tight tabular-nums">
+                    {value}
+                  </strong>
+                  <span className="text-xs text-muted-foreground">{note}</span>
+                </span>
+                <ArrowUpRight className="ml-auto size-4 shrink-0 self-start text-muted-foreground" />
+              </Link>
+            ))}
+      </div>
+    </>
+  );
+}
+
 function Performance({ data }: { data: Progress }) {
   const [topic, setTopic] = useState("");
   const skill = data.skills.find((s) => s.topic === topic);
   const points = skill?.trend ?? data.trend;
   return (
-    <section className={panel + " lg:col-span-2"}>
+    <section className={panel + " md:col-span-2"}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className={heading}>
-            {skill ? "Topic performance" : "Overall preparation"}
+            {skill ? "Topic performance" : "Performance over time"}
           </h2>
-          <div className="my-2 flex items-baseline gap-3">
-            <strong className="text-4xl font-semibold tracking-tight tabular-nums">
-              {data.overall === null
-                ? "—"
-                : (skill?.current ?? data.overall) + "%"}
-            </strong>
-            {skill && <Change skill={skill} />}
-          </div>
+          {skill && (
+            <div
+              key={skill.topic}
+              className="enter mt-2 flex items-baseline gap-3"
+            >
+              <strong className="text-2xl tabular-nums">
+                {skill.current}%
+              </strong>
+              <Change skill={skill} />
+            </div>
+          )}
         </div>
         {data.skills.length > 0 && (
           <select
@@ -119,15 +259,15 @@ function Performance({ data }: { data: Progress }) {
         )}
       </div>
       {!points.length ? (
-        <div className="mt-4 rounded-xl bg-blue-50 p-5">
-          <p className="font-semibold">Set your starting score</p>
-          <p className={sub + " mb-4"}>
-            Finish a mock interview or take a roadmap quiz to see your progress
-            and unlock revision notes.
+        <div className="mt-5 grid min-h-48 place-content-center justify-items-center rounded-2xl bg-background p-5 text-center">
+          <span className="icon-box mb-3">
+            <ChartNoAxesCombined />
+          </span>
+          <p className="font-semibold">Your first score starts the chart</p>
+          <p className={sub + " mt-1 max-w-sm"}>
+            Complete an interview or roadmap quiz to track how your scores
+            change.
           </p>
-          <Link className={link} href="/interview">
-            Start a mock interview →
-          </Link>
         </div>
       ) : (
         <>
@@ -138,7 +278,11 @@ function Performance({ data }: { data: Progress }) {
                 data.skills.length +
                 (data.skills.length === 1 ? " topic" : " topics")}
           </p>
-          <div className="mt-5 h-48" aria-label="Score history by assessment">
+          <div
+            key={topic}
+            className="enter mt-5 h-48 min-w-0 overflow-clip"
+            aria-label="Score history by assessment"
+          >
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <AreaChart
                 data={points}
@@ -146,17 +290,21 @@ function Performance({ data }: { data: Progress }) {
               >
                 <defs>
                   <linearGradient id="scoreFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#285dee" stopOpacity={0.24} />
+                    <stop
+                      offset="0%"
+                      stopColor="var(--chart-1)"
+                      stopOpacity={0.24}
+                    />
                     <stop
                       offset="100%"
-                      stopColor="#285dee"
+                      stopColor="var(--chart-1)"
                       stopOpacity={0.01}
                     />
                   </linearGradient>
                 </defs>
                 <CartesianGrid
                   vertical={false}
-                  stroke="#e1e7f0"
+                  stroke="var(--border)"
                   strokeDasharray="4 4"
                 />
                 <XAxis
@@ -183,12 +331,12 @@ function Performance({ data }: { data: Progress }) {
                   }
                 />
                 <Area
-                  type="linear"
+                  type="monotone"
                   name="Score"
                   unit="%"
                   dataKey="score"
-                  stroke="#285dee"
-                  strokeWidth={2.5}
+                  stroke="var(--chart-1)"
+                  strokeWidth={3}
                   fill="url(#scoreFill)"
                   dot={points.length < 25 ? { r: 4, fill: "white" } : false}
                   activeDot={{ r: 6 }}
@@ -208,8 +356,14 @@ function Performance({ data }: { data: Progress }) {
   );
 }
 
-function Today({ plan }: { plan: Progress["today"] }) {
-  const [tasks, setTasks] = useState(plan?.tasks ?? []);
+function Today({
+  plan,
+  onUpdate,
+}: {
+  plan: Progress["today"];
+  onUpdate: (plan: Progress["today"]) => void;
+}) {
+  const tasks = plan?.tasks ?? [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const done = tasks.filter((t) => t.completed).length;
@@ -223,12 +377,13 @@ function Today({ plan }: { plan: Progress["today"] }) {
         "PATCH",
         { index: task.index, completed: !task.completed },
       );
-      setTasks(
-        tasks.map((t) => ({
+      onUpdate({
+        ...plan,
+        tasks: tasks.map((t) => ({
           ...t,
           completed: updated.schedule[t.index].completed,
         })),
-      );
+      });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -236,9 +391,9 @@ function Today({ plan }: { plan: Progress["today"] }) {
     }
   }
   return (
-    <section className={panel}>
+    <section id="today" className={panel + " scroll-mt-5 flex flex-col"}>
       <h2 className={heading + " flex items-center gap-2"}>
-        <CalendarDays size={19} className="text-primary" />
+        <CalendarDays size={19} className="text-copper" />
         Today’s roadmap
       </h2>
       {plan && tasks.length ? (
@@ -246,7 +401,8 @@ function Today({ plan }: { plan: Progress["today"] }) {
           <p className={sub + " my-2"}>
             Day {plan.day} of {plan.days} · {done}/{tasks.length} done
           </p>
-          <div className="max-h-60 divide-y overflow-y-auto">
+          <Meter value={done} total={tasks.length} label="Today’s tasks" />
+          <div className="mt-2 max-h-56 divide-y overflow-y-auto">
             {tasks.map((task) => (
               <label
                 key={task.index}
@@ -276,7 +432,7 @@ function Today({ plan }: { plan: Progress["today"] }) {
           </div>
         </>
       ) : (
-        <p className={sub + " my-4"}>
+        <p className={sub + " my-5 rounded-xl bg-[var(--green)] p-5"}>
           {plan
             ? "Your schedule has ended. Review unfinished tasks or start a new plan."
             : "Build a roadmap from your resume and target role to see daily practice here."}
@@ -287,7 +443,7 @@ function Today({ plan }: { plan: Progress["today"] }) {
           {error}
         </p>
       )}
-      <Link href="/roadmap" className={link + " mt-3 inline-block"}>
+      <Link href="/roadmap" className={link + " mt-auto inline-block pt-3"}>
         Open roadmap →
       </Link>
     </section>
@@ -405,7 +561,7 @@ function Revision({ skill }: { skill: Skill }) {
         Latest score {skill.current}% · <Change skill={skill} />
       </p>
       {notes && (
-        <div className="mb-4 space-y-3" aria-live="polite">
+        <div className="enter mb-4 space-y-3" aria-live="polite">
           {!notes.generated && (
             <p className={sub}>
               AI notes unavailable. Here’s a review from your saved results.
@@ -417,8 +573,10 @@ function Revision({ skill }: { skill: Skill }) {
               <li key={i}>{point}</li>
             ))}
           </ul>
-          <div className="rounded-xl bg-blue-50 p-4">
-            <strong className="block text-blue-900">Try from memory</strong>
+          <div className="rounded-xl bg-blush p-4">
+            <strong className="block text-accent-foreground">
+              Try from memory
+            </strong>
             {notes.exercise}
           </div>
         </div>
@@ -447,7 +605,7 @@ function Analysis({ skills }: { skills: Skill[] }) {
   const weak = skills.filter((s) => s.weak);
   return (
     <div className="grid items-start gap-5 lg:grid-cols-5">
-      <section className={panel + " lg:col-span-3"}>
+      <section id="skills" className={panel + " scroll-mt-5 lg:col-span-3"}>
         <h2 className={heading}>Skill analysis</h2>
         <p className={sub}>
           Compare your last two scores in percentage points (pp).
@@ -478,7 +636,14 @@ function Analysis({ skills }: { skills: Skill[] }) {
                     </a>
                   </th>
                   <td>{s.previous === null ? "—" : s.previous + "%"}</td>
-                  <td className="px-2 font-semibold">{s.current}%</td>
+                  <td className="px-2 font-semibold">
+                    <div className="flex items-center justify-end gap-3">
+                      <div className="hidden w-16 xl:block">
+                        <Meter label={s.topic} total={100} value={s.current} />
+                      </div>
+                      {s.current}%
+                    </div>
+                  </td>
                   <td className="whitespace-nowrap">
                     <Change skill={s} />
                   </td>
@@ -514,7 +679,7 @@ function Analysis({ skills }: { skills: Skill[] }) {
       </section>
       <section id="revision" className={panel + " scroll-mt-5 lg:col-span-2"}>
         <h2 className={heading + " flex items-center gap-2"}>
-          <BookOpenCheck size={19} className="text-primary" />
+          <BookOpenCheck size={19} className="text-copper" />
           Revision assistant
         </h2>
         <select
@@ -551,6 +716,12 @@ export function ProgressDashboard() {
       active = false;
     };
   }, [retry]);
+  const loaded = data !== null;
+  useEffect(() => {
+    if (loaded && window.location.hash) {
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+    }
+  }, [loaded]);
   if (error)
     return (
       <div className={panel} role="alert">
@@ -566,20 +737,22 @@ export function ProgressDashboard() {
         </Button>
       </div>
     );
-  if (!data)
-    return (
-      <p role="status" className={panel}>
-        Loading progress…
-      </p>
-    );
+  if (!data) return <Loading>Loading progress…</Loading>;
   return (
     <>
-      <div className="grid gap-5 lg:grid-cols-3">
+      <Overview data={data} />
+      <div
+        id="progress"
+        className="stagger grid scroll-mt-5 gap-5 md:grid-cols-3"
+      >
         <Performance data={data} />
-        <Today plan={data.today} />
+        <Today
+          plan={data.today}
+          onUpdate={(today) => setData({ ...data, today })}
+        />
       </div>
       {!!data.skills.length && <Analysis skills={data.skills} />}
-      <section className={panel}>
+      <section id="history" className={panel + " scroll-mt-5"}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className={heading}>Interview history</h2>
           <Link className={link} href="/interview">
@@ -596,7 +769,7 @@ export function ProgressDashboard() {
             <Link
               key={item.id}
               href={"/interview?id=" + item.id}
-              className="flex items-center gap-3 py-3 text-sm hover:text-primary"
+              className="flex items-center gap-3 rounded-xl px-2 py-3 text-sm hover:bg-muted"
             >
               <span className="shrink-0 text-muted-foreground">
                 {date(item.at)}

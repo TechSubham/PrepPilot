@@ -19,7 +19,7 @@ type Job = {
 };
 const area = "w-full rounded-xl border p-3 text-sm";
 const input =
-  "block w-full text-sm file:mr-3 file:rounded-lg file:border file:px-3 file:py-2";
+  "block w-full rounded-xl border border-dashed bg-background p-3 text-sm file:cursor-pointer file:bg-card file:mr-3 file:rounded-lg file:border file:px-3 file:py-2";
 
 export function Analyzer() {
   const [mode, setMode] = useState<"resume" | "job">("resume");
@@ -78,12 +78,9 @@ export function Analyzer() {
     }
   }
   return (
-    <section
-      id="analyzer"
-      className="space-y-5 rounded-2xl border bg-white p-6 sm:p-8"
-    >
-      <h2 className="text-xl font-semibold">Resume and job analyzer</h2>
-      <div className="flex gap-2">
+    <section id="analyzer" className="panel scroll-mt-5 space-y-5">
+      <h2 className="panel-title">Resume and job analyzer</h2>
+      <div className="flex flex-wrap gap-2">
         {(["resume", "job"] as const).map((kind) => (
           <Button
             key={kind}
@@ -100,7 +97,7 @@ export function Analyzer() {
           </Button>
         ))}
       </div>
-      <fieldset disabled={busy} className="space-y-4">
+      <fieldset key={mode} disabled={busy} className="enter min-w-0 space-y-4">
         <label className="block space-y-2 text-sm font-medium">
           <span>
             {mode === "resume"

@@ -2,8 +2,22 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, LoaderCircle } from "lucide-react";
-import { Brand } from "@/components/brand";
+import {
+  ArrowRight,
+  AudioLines,
+  BriefcaseBusiness,
+  CodeXml,
+  FileText,
+  FolderGit2,
+  GitBranch,
+  History,
+  ListFilter,
+  MessageCircle,
+  Minus,
+  Plus,
+  Users,
+} from "lucide-react";
+import { Workspace, Loading, Meter } from "@/components/workspace-header";
 import { Button } from "@/components/ui/button";
 import { request, ApiError, errorMessage } from "@/lib/account";
 
@@ -70,17 +84,64 @@ type Overview = {
   }[];
 };
 
-const panel = "rounded-2xl border bg-white p-5 shadow-xs sm:p-7";
-const field = "mt-2 block w-full rounded-lg border bg-white p-3 text-sm";
+const panel = "panel";
+const field = "field text-sm";
 const kinds = [
-  ["technical", "Technical"],
-  ["hr", "HR"],
-  ["github", "GitHub repository"],
-  ["project", "Project-based"],
-  ["resume", "Resume-based"],
-  ["job", "Job description-based"],
-  ["topic", "Topic-specific"],
-];
+  [
+    "technical",
+    "Technical",
+    CodeXml,
+    "Explain technical concepts and solve practical problems.",
+  ],
+  [
+    "hr",
+    "HR",
+    Users,
+    "Practice telling stories about teamwork, decisions and challenges.",
+  ],
+  [
+    "github",
+    "GitHub repository",
+    GitBranch,
+    "Walk through design choices in your public code.",
+  ],
+  [
+    "project",
+    "Project-based",
+    FolderGit2,
+    "Explain how you built a project and what you would change.",
+  ],
+  [
+    "resume",
+    "Resume-based",
+    FileText,
+    "Talk through skills and experience from your resume.",
+  ],
+  [
+    "job",
+    "Job description",
+    BriefcaseBusiness,
+    "Practice questions tailored to the job you analyzed.",
+  ],
+  [
+    "topic",
+    "Topic-specific",
+    ListFilter,
+    "Choose one topic for a focused round.",
+  ],
+] as const;
+function Wave({ active = false }: { active?: boolean }) {
+  return (
+    <div className="sound-wave" data-active={active} aria-hidden="true">
+      {[
+        7, 16, 10, 23, 38, 20, 12, 24, 48, 62, 36, 28, 43, 58, 35, 16, 27, 38,
+        18, 10, 23, 13, 6,
+      ].map((height, i) => (
+        <i key={i} style={{ height, animationDelay: -i * 0.13 + "s" }} />
+      ))}
+    </div>
+  );
+}
 const rubric: [keyof Rubric, string, number][] = [
   ["technical_correctness", "Technical correctness", 40],
   ["completeness", "Completeness", 25],
@@ -128,12 +189,7 @@ function Scores({ values }: { values: Rubric }) {
             </dt>
             <dd className="font-medium">{values[key]}</dd>
           </div>
-          <progress
-            className="h-2 w-full accent-primary"
-            value={values[key]}
-            max={100}
-            aria-label={label}
-          />
+          <Meter label={label} value={values[key]} total={100} />
         </div>
       ))}
     </dl>
@@ -178,6 +234,9 @@ export default function InterviewPage() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [kind, setKind] = useState("technical");
+  const [level, setLevel] = useState("medium");
+  const [count, setCount] = useState(5);
+  const selected = kinds.find(([value]) => value === kind)!;
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -241,15 +300,18 @@ export default function InterviewPage() {
       request<Session>("/interviews", "POST", {
         kind,
         role: form.get("role"),
-        difficulty: form.get("difficulty"),
-        questions: Number(form.get("questions")),
+        difficulty: level,
+        questions: count,
         focus: form.get("focus"),
-        ...(kind === "github" && { repository_url: form.get("repository_url") }),
+        ...(kind === "github" && {
+          repository_url: form.get("repository_url"),
+        }),
       }),
     );
   }
 
   async function leave() {
+    window.history.replaceState(null, "", "/interview");
     setSession(null);
     setAnswer("");
     setError("");
@@ -280,74 +342,48 @@ export default function InterviewPage() {
   }
 
   return (
-    <>
-      <header className="border-b bg-white">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-4">
-          <Brand />
-          <Link
-            className="flex items-center gap-2 text-sm text-primary"
-            href="/dashboard"
-          >
-            <ArrowLeft size={16} />
-            Dashboard
-          </Link>
-        </div>
-      </header>
-      <main className="mx-auto max-w-3xl space-y-6 px-5 py-9">
-        <h1 className="text-3xl font-semibold tracking-tight">
-          Mock interview
-        </h1>
+    <Workspace
+      current="/interview"
+      title={session?.completed ? "Interview report" : "Mock interview"}
+    >
+      <div className="space-y-5">
         {error && (
           <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-800">
             {error}
           </p>
         )}
-        {busy && (
-          <p role="status" className="flex items-center gap-2 text-sm">
-            <LoaderCircle className="size-4 animate-spin" />
-            The interviewer is thinking…
-          </p>
+        {!session && !overview && !error && (
+          <Loading>Loading interviews…</Loading>
         )}
-
-        {!session && !overview && !error && <p>Loading…</p>}
         {!session && overview && (
-          <>
-            {unfinished && (
-              <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
-                <h2 className="font-semibold">{unfinished.title}</h2>
-                <p className="mb-3 text-sm text-muted-foreground">
-                  Paused after {unfinished.answered} of {unfinished.total}{" "}
-                  questions.
+          <div className="stagger grid items-start gap-5 md:grid-cols-[minmax(0,1.75fr)_minmax(15rem,1fr)]">
+            <form onSubmit={start} className="panel space-y-5">
+              <fieldset disabled={busy}>
+                <legend className="panel-title mb-1">
+                  Choose an interview type
+                </legend>
+                <p className="panel-copy mb-4">
+                  Questions adapt as you answer.
                 </p>
-                <Button
-                  disabled={busy}
-                  onClick={() =>
-                    run(() =>
-                      request<Session>(`/interviews/${unfinished.id}`),
-                    )
-                  }
-                >
-                  Resume interview
-                </Button>
-              </section>
-            )}
-            <form onSubmit={start} className={panel}>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="text-sm font-medium">
-                  Interview type
-                  <select
-                    className={field}
-                    value={kind}
-                    onChange={(e) => setKind(e.target.value)}
-                  >
-                    {kinds.map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-sm font-medium">
+                <div className="mode-grid flex flex-wrap gap-2">
+                  {kinds.map(([value, label, Icon]) => (
+                    <label className="mode-option" key={value}>
+                      <input
+                        type="radio"
+                        name="kind"
+                        className="sr-only"
+                        checked={kind === value}
+                        value={value}
+                        onChange={() => setKind(value)}
+                      />
+                      <Icon size={16} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="grid gap-5 border-t pt-5 text-sm font-semibold">
+                <label>
                   Job role
                   <input
                     className={field}
@@ -359,33 +395,57 @@ export default function InterviewPage() {
                     placeholder="Backend engineer"
                   />
                 </label>
-                <label className="text-sm font-medium">
-                  Starting difficulty
-                  <select
-                    className={field}
-                    name="difficulty"
-                    defaultValue="medium"
-                  >
-                    <option value="easy">Easy</option>
-                    <option value="medium">Medium</option>
-                    <option value="hard">Hard</option>
-                  </select>
-                </label>
-                <label className="text-sm font-medium">
-                  Number of questions
-                  <input
-                    className={field}
-                    type="number"
-                    name="questions"
-                    required
-                    min={3}
-                    max={10}
-                    defaultValue={5}
-                  />
-                </label>
+                <div className="flex flex-wrap justify-between gap-4">
+                  <fieldset>
+                    <legend>Starting difficulty</legend>
+                    <div className="level-picker">
+                      {["easy", "medium", "hard"].map((value) => (
+                        <label key={value}>
+                          <input
+                            type="radio"
+                            name="difficulty"
+                            value={value}
+                            className="sr-only"
+                            checked={level === value}
+                            onChange={() => setLevel(value)}
+                          />
+                          {value}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <div>
+                    Questions
+                    <div className="count-picker">
+                      <button
+                        type="button"
+                        aria-label="Fewer questions"
+                        disabled={count <= 3}
+                        onClick={() => setCount(count - 1)}
+                      >
+                        <Minus size={16} />
+                      </button>
+                      <output
+                        key={count}
+                        className="enter"
+                        aria-label="Number of questions"
+                      >
+                        {count}
+                      </output>
+                      <button
+                        type="button"
+                        aria-label="More questions"
+                        disabled={count >= 10}
+                        onClick={() => setCount(count + 1)}
+                      >
+                        <Plus size={16} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
               {kind === "github" && (
-                <label className="mt-4 block text-sm font-medium">
+                <label className="enter block text-sm font-medium">
                   Public GitHub repository URL
                   <input
                     className={field}
@@ -396,13 +456,13 @@ export default function InterviewPage() {
                     placeholder="https://github.com/owner/repository"
                   />
                   <span className="mt-2 block font-normal text-muted-foreground">
-                    PrepPilot saves selected code excerpts with this interview and
-                    sends them to Groq for questions and grading. Choose a public
-                    project you can share and check it for secrets first.
+                    PrepPilot saves selected code excerpts with this interview
+                    and sends them to Groq for questions and grading. Choose a
+                    public project you can share and check it for secrets first.
                   </span>
                 </label>
               )}
-              <label className="my-4 block text-sm font-medium">
+              <label className="block text-sm font-semibold">
                 {kind === "topic"
                   ? "Topic"
                   : kind === "project"
@@ -411,6 +471,13 @@ export default function InterviewPage() {
                 <textarea
                   className={field}
                   name="focus"
+                  placeholder={
+                    kind === "topic"
+                      ? "e.g. Database indexing"
+                      : kind === "project"
+                        ? "What did you build?"
+                        : "e.g. APIs, caching and system design"
+                  }
                   maxLength={600}
                   required={kind === "topic"}
                   rows={2}
@@ -419,49 +486,103 @@ export default function InterviewPage() {
               {((kind === "resume" && !overview.has_resume) ||
                 (kind === "job" && !overview.has_job)) && (
                 <p className="mb-4 text-sm text-amber-800">
-                  <Link href="/dashboard" className="underline">
+                  <Link href="/dashboard#analyzer" className="underline">
                     Analyze your {kind === "job" ? "job description" : "resume"}
                   </Link>{" "}
                   first to use this interview type.
                 </p>
               )}
-              <Button type="submit" disabled={busy}>
-                {busy && kind === "github" ? "Reading code and preparing a question…" : "Start interview"}
+
+              <Button type="submit" className="min-h-12 w-full" disabled={busy}>
+                {busy ? (
+                  "Preparing interview…"
+                ) : (
+                  <>
+                    Start interview <ArrowRight />
+                  </>
+                )}
               </Button>
             </form>
-            {overview.history.length > 0 && (
-              <section className={panel}>
-                <h2 className="mb-3 text-xl font-semibold">Past interviews</h2>
-                <ul className="divide-y">
-                  {overview.history.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        className="flex w-full items-center justify-between gap-4 py-3 text-left text-sm"
-                        disabled={busy}
-                        onClick={() =>
-                          run(() =>
-                            request<Session>(`/interviews/${item.id}`),
-                          )
-                        }
-                      >
-                        <span>
-                          <span className="block font-medium">
-                            {item.title}
-                          </span>
-                          <span className="text-muted-foreground">
-                            {new Date(item.created_at).toLocaleDateString()}
-                          </span>
-                        </span>
-                        <span className="whitespace-nowrap text-primary">
-                          {item.completed ? `${item.overall}/100` : "Resume"}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+            <div className="min-w-0 space-y-5">
+              <section className="session-preview">
+                <div className="flex items-center gap-2 text-xs font-semibold tracking-widest uppercase text-gold">
+                  <AudioLines size={17} /> Session preview
+                </div>
+                <Wave active={busy} />
+                <div key={kind} className="enter">
+                  <h2 className="font-heading text-3xl font-bold tracking-tight">
+                    {selected[1]}
+                  </h2>
+                  <p className="mt-1 text-sm leading-6 text-[#e6d8cf]">
+                    {selected[3]}
+                  </p>
+                </div>
+                <div className="mt-5 flex flex-wrap gap-2 border-t border-white/20 pt-4 text-sm">
+                  <span className="capitalize">{level}</span> ·{" "}
+                  <span>{count} questions</span>
+                </div>
               </section>
-            )}
-          </>
+              {unfinished && (
+                <section className="rounded-2xl border border-input bg-blush p-5">
+                  <h2 className="font-semibold">{unfinished.title}</h2>
+                  <p className="mb-3 text-sm text-muted-foreground">
+                    Paused after {unfinished.answered} of {unfinished.total}{" "}
+                    questions.
+                  </p>
+                  <Button
+                    disabled={busy}
+                    onClick={() =>
+                      run(() =>
+                        request<Session>(`/interviews/${unfinished.id}`),
+                      )
+                    }
+                  >
+                    Resume interview
+                  </Button>
+                </section>
+              )}
+              {overview.history.length > 0 ? (
+                <section className={panel}>
+                  <h2 className="panel-title mb-2">Past interviews</h2>
+                  <ul className="max-h-80 divide-y overflow-y-auto">
+                    {overview.history.map((item) => (
+                      <li key={item.id}>
+                        <button
+                          className="flex w-full items-center justify-between gap-4 py-3 text-left text-sm"
+                          disabled={busy}
+                          onClick={() =>
+                            run(() =>
+                              request<Session>(`/interviews/${item.id}`),
+                            )
+                          }
+                        >
+                          <span>
+                            <span className="block font-medium">
+                              {item.title}
+                            </span>
+                            <span className="text-muted-foreground">
+                              {new Date(item.created_at).toLocaleDateString()}
+                            </span>
+                          </span>
+                          <span className="whitespace-nowrap text-primary">
+                            {item.completed ? `${item.overall}/100` : "Resume"}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : (
+                <div className="panel">
+                  <History size={20} className="mb-3 text-copper" />
+                  <h2 className="panel-title">Past interviews</h2>
+                  <p className="panel-copy mt-2">
+                    Revisit your feedback or resume a paused session here.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
         )}
 
         {session && (
@@ -475,8 +596,8 @@ export default function InterviewPage() {
             {session.source && (
               <details className="rounded-xl border bg-white px-4 py-3 text-sm">
                 <summary className="cursor-pointer font-medium">
-                  {Object.keys(session.source.files).length} source files at commit{" "}
-                  <code>{session.source.commit.slice(0, 7)}</code>
+                  {Object.keys(session.source.files).length} source files at
+                  commit <code>{session.source.commit.slice(0, 7)}</code>
                 </summary>
                 <ul className="mt-2 space-y-1">
                   {Object.entries(session.source.files).map(([path, line]) => (
@@ -494,7 +615,11 @@ export default function InterviewPage() {
                 </ul>
               </details>
             )}
-            {/* The adaptive path: each step shows its level and result. */}
+            <Meter
+              label="Questions answered"
+              value={answered.length}
+              total={session.total}
+            />
             <ol className="flex flex-wrap gap-2" aria-label="Interview path">
               {session.turns.map((turn, i) => (
                 <li
@@ -515,136 +640,180 @@ export default function InterviewPage() {
           </>
         )}
 
-        {session && current && (
-          <form
-            className={panel}
-            onSubmit={(e) => {
-              e.preventDefault();
-              send(false);
-            }}
-          >
-            <p className="text-sm text-muted-foreground">
-              Question {session.turns.length} of {session.total}.{" "}
-              {reasons[current.strategy]}. Topic: {current.topic}
-            </p>
-            <label className="mt-3 block text-lg font-semibold">
-              {current.question}
-              <textarea
-                className={field + " font-normal"}
-                value={answer}
-                onChange={(e) => {
-                  setAnswer(e.target.value);
-                  saveDraft(current.id, e.target.value);
+        {session && (
+          <div className="grid items-start gap-5 min-[1160px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+            {current && (
+              <form
+                key={current.id}
+                className={panel + " enter"}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  send(false);
                 }}
-                disabled={busy}
-                required
-                maxLength={6000}
-                rows={8}
-                placeholder="Answer as you would out loud. Include an example."
-              />
-            </label>
-            <div className="mt-4 flex flex-wrap gap-3">
-              <Button type="submit" disabled={busy || !answer.trim()}>
-                Submit answer
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => send(true)}
               >
-                Skip question
-              </Button>
-              {answered.length > 0 && (
+                <p className="section-kicker text-copper">
+                  Question {session.turns.length} of {session.total} ·{" "}
+                  {current.topic}
+                </p>
+                <p className="panel-copy mt-2">{reasons[current.strategy]}</p>
+                <label className="mt-4 block text-xl font-semibold leading-snug">
+                  {current.question}
+                  <textarea
+                    className={field + " mt-5 leading-relaxed"}
+                    value={answer}
+                    onChange={(e) => {
+                      setAnswer(e.target.value);
+                      saveDraft(current.id, e.target.value);
+                    }}
+                    disabled={busy}
+                    required
+                    maxLength={6000}
+                    rows={8}
+                    placeholder="Answer as you would out loud. Include an example."
+                  />
+                </label>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <Button type="submit" disabled={busy || !answer.trim()}>
+                    Submit answer
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => send(true)}
+                  >
+                    Skip question
+                  </Button>
+                  {answered.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() =>
+                        run(() =>
+                          request<Session>(
+                            `/interviews/${session.id}/finish`,
+                            "POST",
+                          ),
+                        )
+                      }
+                    >
+                      End and get report
+                    </Button>
+                  )}
+                </div>
+              </form>
+            )}
+
+            {session?.stalled && (
+              <section className={panel}>
+                <p className="mb-4 text-sm">
+                  Your answer is saved, but the next step did not finish.
+                </p>
                 <Button
-                  type="button"
-                  variant="ghost"
                   disabled={busy}
                   onClick={() =>
                     run(() =>
                       request<Session>(
-                        `/interviews/${session.id}/finish`,
+                        `/interviews/${session.id}/resume`,
                         "POST",
                       ),
                     )
                   }
                 >
-                  End and get report
+                  Continue interview
                 </Button>
-              )}
-            </div>
-          </form>
-        )}
+              </section>
+            )}
 
-        {session?.stalled && (
-          <section className={panel}>
-            <p className="mb-4 text-sm">
-              Your answer is saved, but the next step did not finish.
-            </p>
-            <Button
-              disabled={busy}
-              onClick={() =>
-                run(() =>
-                  request<Session>(`/interviews/${session.id}/resume`, "POST"),
-                )
-              }
-            >
-              Continue interview
-            </Button>
-          </section>
-        )}
+            {current && !previous && (
+              <section className="session-preview">
+                <MessageCircle className="text-gold" />
+                <Wave active={busy} />
+                <h3 className="panel-title">Think out loud</h3>
+                <p className="mt-2 text-sm leading-6 text-white/80">
+                  Explain your reasoning, then give a specific example. Your
+                  feedback will appear here.
+                </p>
+              </section>
+            )}
+            {previous && (
+              <section className={panel + " enter"} key={previous.id}>
+                <h3 className="panel-title">
+                  Last answer: {previous.score}/100
+                </h3>
+                <Feedback turn={previous} />
+              </section>
+            )}
 
-        {previous && (
-          <section className={panel}>
-            <h3 className="text-lg font-semibold">
-              Last answer: {previous.score}/100
-            </h3>
-            <Feedback turn={previous} />
-          </section>
-        )}
-
-        {session?.report && (
-          <>
-            <section className={panel}>
-              <h3 className="text-2xl font-semibold">
-                Overall score: {session.report.overall}/100
-              </h3>
-              <p className="mt-2 text-sm">{session.report.summary}</p>
-              <Scores values={session.report.rubric} />
-              <h4 className="text-sm font-semibold">Topics</h4>
-              <ul className="mt-2 divide-y text-sm">
-                {session.report.topics.map((t) => (
-                  <li key={t.topic} className="flex justify-between gap-3 py-2">
-                    <span>
-                      {t.topic}
-                      {session.report!.weak_topics.includes(t.topic) && (
-                        <span className="ml-2 text-rose-700">Needs work</span>
-                      )}
+            {session?.report && (
+              <>
+                <section className={panel}>
+                  <p className="section-kicker">Overall score</p>
+                  <h3 className="display-text my-3">
+                    {session.report.overall}
+                    <span className="text-2xl text-muted-foreground">
+                      {" "}
+                      / 100
                     </span>
-                    <span>{t.score}</span>
-                  </li>
-                ))}
-              </ul>
-              <List title="Strengths" items={session.report.strengths} />
-              <List title="What to improve" items={session.report.improvements} />
-            </section>
-            <section className={panel}>
-              <h3 className="mb-2 text-lg font-semibold">Question review</h3>
-              {answered.map((turn) => (
-                <details key={turn.id} className="border-b py-3">
-                  <summary className="cursor-pointer text-sm font-medium">
-                    {turn.question} ({turn.score}/100)
-                  </summary>
-                  <p className="mt-3 whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">
-                    {turn.answer || "Skipped"}
-                  </p>
-                  <Feedback turn={turn} />
-                </details>
-              ))}
-            </section>
-          </>
+                  </h3>
+                  <p className="mt-2 text-sm">{session.report.summary}</p>
+                  <Scores values={session.report.rubric} />
+                  <h4 className="text-sm font-semibold">Topics</h4>
+                  <ul className="mt-2 divide-y text-sm">
+                    {session.report.topics.map((t) => (
+                      <li
+                        key={t.topic}
+                        className="flex justify-between gap-3 py-2"
+                      >
+                        <span>
+                          {t.topic}
+                          {session.report!.weak_topics.includes(t.topic) && (
+                            <span className="ml-2 text-rose-700">
+                              Needs work
+                            </span>
+                          )}
+                        </span>
+                        <span>{t.score}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <List title="Strengths" items={session.report.strengths} />
+                  <List
+                    title="What to improve"
+                    items={session.report.improvements}
+                  />
+                </section>
+                <section className={panel}>
+                  <h3 className="mb-2 text-lg font-semibold">
+                    Question review
+                  </h3>
+                  {answered.map((turn) => (
+                    <details key={turn.id} className="border-b py-3">
+                      <summary className="cursor-pointer text-sm font-medium">
+                        {turn.question} ({turn.score}/100)
+                      </summary>
+                      <p className="mt-3 whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm">
+                        {turn.answer || "Skipped"}
+                      </p>
+                      <Feedback turn={turn} />
+                    </details>
+                  ))}
+                </section>
+              </>
+            )}
+          </div>
         )}
-      </main>
-    </>
+        {busy && (
+          <div className="sticky bottom-4 z-10 mx-auto w-fit rounded-full border bg-card px-5 shadow-lg">
+            <Loading>
+              {!session && kind === "github"
+                ? "Reading repository…"
+                : "Preparing your session…"}
+            </Loading>
+          </div>
+        )}
+      </div>
+    </Workspace>
   );
 }

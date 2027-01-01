@@ -31,11 +31,9 @@ export function StatusDashboard() {
   return (
     <main className="mx-auto max-w-6xl px-5 py-8 sm:px-10 sm:py-13">
       <div className="mb-6 flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-[-0.04em] min-[360px]:text-[28px] sm:text-4xl">
-          System status
-        </h1>
+        <h1 className="page-heading">System status</h1>
         <Button
-          className="h-10 gap-2 rounded-[10px] px-4 shadow-sm hover:bg-blue-700"
+          className="h-10 gap-2 rounded-[10px] px-4 shadow-sm hover:bg-copper"
           disabled={!result}
           onClick={() => {
             setResult(null);
@@ -49,14 +47,14 @@ export function StatusDashboard() {
 
       <section
         role="status"
-        className="relative isolate flex min-h-56 flex-col justify-center overflow-hidden rounded-2xl border border-blue-200/70 bg-[#edf5ff] px-6 py-8 sm:px-10"
+        className="relative isolate flex min-h-56 flex-col justify-center overflow-hidden rounded-2xl border border-input/70 bg-blush px-6 py-8 sm:px-10"
       >
         <div className="flight" aria-hidden="true" />
         <div
           className={cn(
             "mb-5 grid size-11 place-items-center rounded-full text-white ring-6",
             !result
-              ? "bg-primary ring-blue-200/60"
+              ? "bg-primary ring-input/60"
               : result.error
                 ? "bg-rose-600 ring-rose-200/70"
                 : "bg-emerald-500 ring-emerald-200/60",
@@ -77,7 +75,7 @@ export function StatusDashboard() {
               ? "Health check failed"
               : "All systems operational"}
         </h2>
-        <div className="mt-2.5 flex flex-col gap-x-4 gap-y-2 text-sm text-slate-600 lg:flex-row">
+        <div className="mt-2.5 flex flex-col gap-x-4 gap-y-2 text-sm text-muted-foreground lg:flex-row">
           <span className="flex items-center gap-2">
             <Clock3 className="size-4" />
             {result
@@ -85,7 +83,7 @@ export function StatusDashboard() {
               : "Contacting the API…"}
           </span>
           {result?.statusCode && (
-            <span className="flex items-center gap-2 lg:border-l lg:border-blue-200 lg:pl-4">
+            <span className="flex items-center gap-2 lg:border-l lg:border-input lg:pl-4">
               <Activity className="size-4" />
               {result.durationMs} ms response time
             </span>
@@ -95,7 +93,7 @@ export function StatusDashboard() {
 
       <div className="mt-6 grid gap-6 md:grid-cols-2">
         <section className="rounded-2xl border bg-card p-6 shadow-xs sm:p-7">
-          <h2 className="mb-1 text-xl font-semibold tracking-tight">
+          <h2 className="mb-1 font-heading text-[1.75rem] font-bold leading-tight tracking-tight">
             Services
           </h2>
           <ul className="divide-y">
@@ -110,7 +108,9 @@ export function StatusDashboard() {
           </ul>
         </section>
         <section className="min-w-0 rounded-2xl border bg-card p-6 shadow-xs sm:p-7">
-          <h2 className="text-xl font-semibold tracking-tight">Health check</h2>
+          <h2 className="font-heading text-[1.75rem] font-bold leading-tight tracking-tight">
+            Health check
+          </h2>
           <div className="mt-5 mb-4 flex items-center justify-between font-mono text-sm">
             <a
               href={`${apiUrl}/health`}
@@ -118,7 +118,7 @@ export function StatusDashboard() {
               rel="noreferrer"
               className="flex items-center gap-2 font-medium hover:text-primary"
             >
-              <span className="rounded-md bg-blue-50 px-2 py-1 text-xs font-semibold text-primary">
+              <span className="rounded-md bg-blush px-2 py-1 text-xs font-semibold text-primary">
                 GET
               </span>
               /health{" "}
@@ -188,7 +188,7 @@ function Service({
         className={cn(
           "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
           status === "Online" && "bg-emerald-50 text-emerald-700",
-          status === "Checking" && "bg-blue-50 text-primary",
+          status === "Checking" && "bg-blush text-primary",
           status === "Unavailable" && "bg-rose-50 text-rose-700",
         )}
       >
@@ -219,7 +219,7 @@ function ResponseBody({ value }: { value: string }) {
 
   return (
     <div className="relative rounded-xl border bg-muted/75">
-      <pre className="max-h-48 overflow-auto py-4 pr-12 pl-5 text-sm leading-6 text-slate-700">
+      <pre className="max-h-48 overflow-auto py-4 pr-12 pl-5 text-sm leading-6 text-accent-foreground">
         <code>{value}</code>
       </pre>
       <Button

@@ -1,9 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, LoaderCircle } from "lucide-react";
-import { Brand } from "@/components/brand";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useRef,
+  type FormEvent,
+} from "react";
+import {
+  ArrowUpRight,
+  BookOpen,
+  CodeXml,
+  MessageCircle,
+  Send,
+  Sparkles,
+  Target,
+} from "lucide-react";
+import { Workspace, Loading } from "@/components/workspace-header";
+import { ChatLayout, ChatSearch, Composer } from "@/components/chat";
 import { Button } from "@/components/ui/button";
 import { request, ApiError, errorMessage } from "@/lib/account";
 
@@ -21,12 +36,29 @@ type Chat = {
 };
 type Thread = { id: string; title: string };
 
+const suggestions = [
+  [Target, "Skill gaps", "Which skills should I work on next?", "green"],
+  [CodeXml, "Project prep", "Help me prepare for a project interview.", "clay"],
+  [BookOpen, "Revision", "Summarize the main ideas in my notes.", "honey"],
+] as const;
+
 export default function AssistantPage() {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [chat, setChat] = useState<Chat | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  const input = useRef<HTMLTextAreaElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const [search, setSearch] = useState("");
+  const [sending, setSending] = useState(false);
+  const matches = threads.filter((t) =>
+    t.title.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [chat, sending]);
 
   const failed = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401)
@@ -56,7 +88,10 @@ export default function AssistantPage() {
       const data = await action();
       setChat(data);
       setError(data.error ?? "");
-      setThreads(await request<Thread[]>("/assistant"));
+      setThreads((list) => [
+        { id: data.id, title: data.title },
+        ...list.filter((t) => t.id !== data.id),
+      ]);
       return true;
     } catch (err) {
       failed(err);
@@ -68,117 +103,171 @@ export default function AssistantPage() {
 
   async function send(event: FormEvent) {
     event.preventDefault();
+    if (!text.trim() || busy) return;
+    setSending(true);
     const sent = await run(() =>
       request<Chat>("/assistant", "POST", {
         message: text,
         thread_id: chat?.id,
       }),
     );
+    setSending(false);
     if (sent) setText("");
   }
 
   return (
-    <>
-      <header className="border-b bg-white">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-4">
-          <Brand />
-          <Link
-            className="flex items-center gap-2 text-sm text-primary"
-            href="/dashboard"
-          >
-            <ArrowLeft size={16} />
-            Dashboard
-          </Link>
-        </div>
-      </header>
-      <main className="mx-auto max-w-3xl space-y-5 px-5 py-9">
-        <h1 className="text-3xl font-semibold tracking-tight">Assistant</h1>
-        <div className="flex gap-2">
-          <select
-            aria-label="Conversation"
-            className="min-w-0 grow rounded-lg border bg-white p-2 text-sm"
-            value={chat?.id ?? ""}
-            disabled={busy}
-            onChange={(e) => {
-              const id = e.target.value;
-              if (id) run(() => request<Chat>(`/assistant/${id}`));
-              else setChat(null);
-            }}
-          >
-            <option value="">New conversation</option>
-            {threads.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
+    <Workspace current="/assistant" title="Assistant">
+      <ChatLayout
+        title={chat?.title || "PrepPilot AI"}
+        label="Conversations"
+        disabled={busy}
+        onNew={() => {
+          setChat(null);
+          setText("");
+          setError("");
+          input.current?.focus();
+        }}
+        aside={
+          <>
+            {threads.length > 0 && (
+              <ChatSearch
+                value={search}
+                onChange={setSearch}
+                placeholder="Search chats"
+              />
+            )}
+            {!matches.length && (
+              <p className="panel-copy">
+                {threads.length
+                  ? "No matching chats."
+                  : "Your conversations will appear here."}
+              </p>
+            )}
+            {matches.map((t) => (
+              <button
+                key={t.id}
+                className="chat-row"
+                data-chat-row
+                aria-current={chat?.id === t.id}
+                title={t.title}
+                disabled={busy}
+                onClick={async () => {
+                  if (await run(() => request<Chat>("/assistant/" + t.id)))
+                    setText("");
+                }}
+              >
+                <MessageCircle size={16} className="shrink-0" />
+                <span className="truncate">{t.title}</span>
+              </button>
             ))}
-          </select>
-        </div>
-
-        {!chat && (
-          <p className="text-sm text-muted-foreground">
-            Ask about your resume, a mock interview, your study material or what
-            to study next.
-          </p>
-        )}
-        <ul className="space-y-3" aria-live="polite">
+          </>
+        }
+      >
+        <div
+          role="log"
+          aria-label="Conversation"
+          ref={log}
+          className="chat-log"
+        >
+          {!chat && !sending && (
+            <div className="flex min-h-full flex-col items-center justify-center text-center">
+              <div className="orbit">
+                <Send aria-hidden="true" size={32} strokeWidth={1.5} />
+              </div>
+              <h2 className="display-text">
+                What shall we <em className="text-copper">practice?</em>
+              </h2>
+              <p className="panel-copy mt-2">
+                Pick a starting point or ask your own question.
+              </p>
+              <div className="suggestions stagger">
+                {suggestions.map(([Icon, title, prompt, tone]) => (
+                  <button
+                    key={title}
+                    type="button"
+                    className="lift"
+                    disabled={busy}
+                    onClick={() => {
+                      setText(prompt);
+                      input.current?.focus();
+                    }}
+                  >
+                    <span className="icon-box" data-tone={tone}>
+                      <Icon />
+                    </span>
+                    <strong>{title}</strong>
+                    <span className="text-muted-foreground">{prompt}</span>
+                    <ArrowUpRight size={15} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {chat?.messages.map((m, i) => (
-            <li
-              key={i}
-              className={`rounded-2xl border p-4 text-sm ${m.role === "user" ? "ml-8 bg-blue-50" : "mr-8 bg-white"}`}
+            <article
+              key={chat.id + i}
+              className="message enter"
+              data-user={m.role === "user"}
             >
-              <span className="mb-1 block text-xs font-semibold text-muted-foreground capitalize">
-                {m.role === "user" ? "You" : `${m.agent} agent`}
-              </span>
+              {m.role !== "user" && (
+                <h3 className="mb-2 flex items-center gap-2 font-semibold text-copper capitalize">
+                  <Sparkles size={16} />
+                  {m.agent ? m.agent + " agent" : "PrepPilot"}
+                </h3>
+              )}
               <p className="whitespace-pre-wrap">{m.content}</p>
               {m.links?.map((link) => (
                 <Link
                   key={link.href}
                   href={link.href}
-                  className="mt-2 mr-4 inline-block font-medium text-primary"
+                  className="mt-3 mr-2 inline-flex items-center gap-2 rounded-xl border bg-background px-3 py-2 font-semibold text-copper hover:bg-blush"
                 >
                   {link.label}
+                  <ArrowUpRight size={14} />
                 </Link>
               ))}
-            </li>
+            </article>
           ))}
-        </ul>
-
-        {busy && (
-          <p role="status" className="flex items-center gap-2 text-sm">
-            <LoaderCircle className="size-4 animate-spin" />
-            Working…
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-800">
-            {error}
-          </p>
-        )}
-        {chat?.pending && !busy && (
-          <Button
-            variant="outline"
-            onClick={() =>
-              run(() => request<Chat>(`/assistant/${chat.id}/retry`, "POST"))
-            }
-          >
-            Retry last message
-          </Button>
-        )}
-        <form onSubmit={send} className="flex gap-2">
-          <input
-            aria-label="Message"
-            className="min-w-0 grow rounded-xl border bg-white px-3 text-sm"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            maxLength={2000}
+          {sending && (
+            <article
+              className="message enter whitespace-pre-wrap"
+              data-user="true"
+            >
+              {text}
+            </article>
+          )}
+          {busy && (
+            <Loading>{sending ? "Thinking…" : "Loading conversation…"}</Loading>
+          )}
+        </div>
+        <div className="chat-bottom">
+          {error && (
+            <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-800">
+              {error}
+            </p>
+          )}
+          {chat?.pending && !busy && (
+            <Button
+              variant="outline"
+              onClick={() =>
+                run(() => request<Chat>(`/assistant/${chat.id}/retry`, "POST"))
+              }
+            >
+              Retry last message
+            </Button>
+          )}
+          <Composer
+            input={input}
+            onSubmit={send}
+            text={sending ? "" : text}
+            setText={setText}
+            label="Message"
             disabled={busy}
-            required
+            placeholder="Ask PrepPilot…"
+            limit={2000}
           />
-          <Button type="submit" className="h-11" disabled={busy || !text.trim()}>
-            Send
-          </Button>
-        </form>
-      </main>
-    </>
+        </div>
+      </ChatLayout>
+    </Workspace>
   );
 }

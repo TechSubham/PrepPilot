@@ -12,7 +12,7 @@ export default function Home() {
       <header className="border-b bg-card">
         <div className="mx-auto flex h-18 max-w-6xl items-center justify-between px-5 sm:px-10">
           <Brand />
-          <nav className="flex items-center gap-5 text-sm font-medium text-slate-600">
+          <nav className="flex items-center gap-5 text-sm font-medium text-muted-foreground">
             {local && (
               <span className="hidden items-center gap-2 border-r pr-5 sm:flex">
                 <Monitor className="size-4" /> Local development
