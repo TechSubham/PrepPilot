@@ -296,11 +296,15 @@ uv pip install -r requirements-production.txt
   the fixed 60-second window returns 429 with Retry-After. A limiter outage returns
   503. Cache errors alone fall back to retrieval. In local development without REDIS_URL, caching and
   rate limits are disabled. Without CELERY_BROKER_URL, uploads run inline.
-- Only verified, nonempty study answers are cached, keyed by user, document
-  identifiers and digests, question, recent history and model versions. A cache
-  hit still creates a saved turn. Bump the cache version when changing prompts,
-  chunking or verification rules. The cache signature checks integrity, not
-  confidentiality.
+- Study and the Assistant learning agent share a signed Redis cache for verified,
+  nonempty answers. Exact hits skip embedding. Eligible paraphrases use the
+  query embedding to find a previous answer before passage retrieval and generation.
+  The default cosine threshold is `SEMANTIC_CACHE_THRESHOLD=0.95` (range 0.90–1).
+  Set `SEMANTIC_CACHE_ENABLED=false` to keep only exact matching. No Redis
+  extensions or database migrations are needed. See the
+  [study cache guide](STUDY_ASSISTANT.md#answer-cache) for scope and limits.
+  Bump cache versions after changing chunking or verification rules.
+  The cache signature checks integrity, not confidentiality.
 - Worker jobs expire after an hour. PDFs are staged in Redis until processing
   completes or the TTL expires. Only account and job IDs are passed to Celery.
   Monitor queue depth, failure logs and Redis capacity. If the worker is down,

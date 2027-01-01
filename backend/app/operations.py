@@ -2,7 +2,6 @@
 
 import hashlib
 import hmac
-import json
 from urllib.error import HTTPError, URLError
 
 from fastapi import HTTPException
@@ -59,12 +58,6 @@ def throttle(store, key, maximum):
                             headers={"Retry-After": str(max(ttl, 1))})
 
 
-def cache_key(settings, uid, documents, question, history, model):
-    context = [str(uid), documents, question, history, model, settings.groq_model]
-    raw = json.dumps(context, sort_keys=True, default=str).encode()
-    return "pp:answer:v1:" + hashlib.sha256(raw).hexdigest()
-
-
 def signature(settings, key, payload):
     return hmac.digest(settings.jwt_secret.get_secret_value().encode(),
                        b"study-answer\x00" + key.encode() + payload, "sha256")
@@ -85,14 +78,16 @@ def cached(store, settings, key, schema):
     return None
 
 
-def remember(store, settings, key, answer):
+def remember(store, settings, key, answer) -> bool:
     if store is None or not answer.claims:
-        return
+        return False
     payload = answer.model_dump_json().encode()
     try:
-        store.setex(key, settings.cache_ttl_seconds, signature(settings, key, payload) + payload)
+        entry = signature(settings, key, payload) + payload
+        return bool(store.setex(key, settings.cache_ttl_seconds, entry))
     except Exception as exc:
         log.warning("answer_cache_write_failed error=%s", type(exc).__name__)
+        return False
 
 
 def temporary(error):

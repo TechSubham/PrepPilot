@@ -61,7 +61,7 @@ def create_app(settings: Settings) -> FastAPI:
     api.state.engine = engine
     checkpoints = Checkpoints(settings)
     api.state.interviews = InterviewGraph(engine, settings, checkpoints)
-    api.state.supervisor = supervisor.Supervisor(engine, settings, checkpoints)
+    api.state.supervisor = supervisor.Supervisor(engine, settings, checkpoints, api.state.redis)
     try:
         import brotli
     except ImportError:

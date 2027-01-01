@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     celery_broker_url: SecretStr | None = None
     ai_requests_per_minute: int = Field(default=30, ge=1, le=10000)
     cache_ttl_seconds: int = Field(default=600, ge=1, le=86400)
+    semantic_cache_enabled: bool = True
+    semantic_cache_threshold: float = Field(default=0.95, ge=0.9, le=1.0)
     gemini_embedding_usd_per_million: float | None = Field(default=None, ge=0)
     groq_input_usd_per_million: float | None = Field(default=None, ge=0)
     groq_output_usd_per_million: float | None = Field(default=None, ge=0)

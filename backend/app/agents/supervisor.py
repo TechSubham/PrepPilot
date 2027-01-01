@@ -19,7 +19,6 @@ from ..auth import CurrentUser, require_app_header
 from ..db import (
     DB,
     AgentThread,
-    Document,
     scope_study,
     Interview,
     Resume,
@@ -64,7 +63,8 @@ def history(state):
 
 
 class Supervisor:
-    def __init__(self, engine, settings, checkpoints):
+    def __init__(self, engine, settings, checkpoints, store=None):
+        self.store = store
         self.engine = engine
         self.settings = settings
         self.checkpoints = checkpoints
@@ -136,22 +136,19 @@ class Supervisor:
     def learning(self, state, config):
         self._beat(config)
         uid = UUID(state["user_id"])
-        question = state["messages"][-1]["content"][:1200]
+        question = state["messages"][-1]["content"]
         link = [{"label": "Open study assistant", "href": "/study"}]
         with Session(self.engine) as db:
             scope_study(db, uid)
-            has_docs = db.scalar(
-                select(Document.id)
-                .where(Document.user_id == uid, Document.digest.is_not(None))
-                .limit(1)
+            documents = study.source_versions(db, uid, None)
+            if not documents:
+                return reply("learning", "Add a study PDF so I can cite it.", link)
+            db.rollback()
+            # The current message is already the question, not prior context.
+            claims = study.study_answer(
+                db, self.settings, self.store, uid, None, documents,
+                question, history(state)[:-1],
             )
-        if not has_docs:
-            return reply("learning", "Add a study PDF so I can cite it.", link)
-        vector = study.embed(self.settings, [question], query=True)[0]
-        with Session(self.engine) as db:
-            scope_study(db, uid)
-            passages = study.retrieve(db, uid, None, question, vector)
-        claims = study.grounded(self.settings, question, history(state), passages)
         text = "\n\n".join(
             f"{c['answer']} ({c['file_name']}, page {c['page']})" for c in claims
         )

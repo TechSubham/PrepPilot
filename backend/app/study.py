@@ -19,6 +19,7 @@ from .receipts import Submission
 from .auth import CurrentUser, require_app_header
 from .db import DB, Document, DocumentChunk, StudyChat, StudyTurn
 from . import jobs, operations
+from .study_cache import StudyCache
 from .retrieval import MODEL_TAG, Passage, chunks, embed, retrieve
 
 router = APIRouter(
@@ -290,6 +291,50 @@ def recent(db, chat_id, previous):
     ]
 
 
+def source_versions(db, uid, doc_id):
+    source = select(Document.id, Document.digest).where(
+        Document.user_id == uid, Document.digest.is_not(None)
+    )
+    if doc_id:
+        source = source.where(Document.id == doc_id)
+    return [(str(i), digest) for i, digest in db.execute(source.order_by(Document.id))]
+
+
+def retrieval_query(question, history):
+    query = question
+    if history and (
+        len(query.split()) <= 5
+        or re.search(r"\b(it|this|that|those|they|its|them|these)\b", query, re.I)
+    ):
+        last = history[-1]
+        query += f"\nPrevious topic: {last['question'][:300]} {last['answer'][:200]}"
+    return query
+
+
+def study_answer(db, settings, store, uid, doc_id, documents, question, history, *, query=None):
+    cache = StudyCache(store, settings, uid, doc_id, documents, history, question, INSTRUCTION)
+    if claims := cache.exact(VerifiedAnswer):
+        operations.log.info("study_cache_hit kind=exact")
+        return claims
+
+    query = query or question
+    vector = embed(settings, [query], query=True)[0]
+    # Appended history can dominate cosine similarity for short follow-ups.
+    semantic_vector = vector if query == question else ()
+    if claims := cache.similar(semantic_vector, VerifiedAnswer):
+        operations.log.info("study_cache_hit kind=semantic")
+        return claims
+
+    if store is not None:
+        operations.log.info("study_cache_miss")
+    passages = retrieve(db, uid, doc_id, query, vector)
+    db.rollback()
+    claims = grounded(settings, question, history, passages)
+    verified = VerifiedAnswer.model_validate({"claims": claims})
+    cache.remember(verified, semantic_vector)
+    return claims
+
+
 @router.post("/ask")
 def ask(data: Ask, request: Request, user: CurrentUser, db: DB):
     uid = user.id
@@ -307,35 +352,14 @@ def ask(data: Ask, request: Request, user: CurrentUser, db: DB):
             raise HTTPException(409, "Start a new conversation to change sources.")
         doc_id = chat.document_id
         history = recent(db, chat.id, data.previous_turn_id)
-    source = select(Document.id, Document.digest).where(
-        Document.user_id == uid, Document.digest.is_not(None)
-    )
-    if doc_id:
-        source = source.where(Document.id == doc_id)
-    documents = [(str(i), digest) for i, digest in db.execute(source.order_by(Document.id))]
+    documents = source_versions(db, uid, doc_id)
     if not documents:
         raise HTTPException(404, "Choose an indexed PDF from your library.")
     db.rollback()
-    settings = request.app.state.settings
-    query = data.question
-    if history and (
-        len(query.split()) <= 5
-        or re.search(r"\b(it|this|that|those|they|its|them|these)\b", query, re.I)
-    ):
-        last = history[-1]
-        query += f"\nPrevious topic: {last['question'][:300]} {last['answer'][:200]}"
-    store = request.app.state.redis
-    key = operations.cache_key(settings, uid, documents, data.question, history, MODEL_TAG)
-    claims = operations.cached(store, settings, key, VerifiedAnswer)
-    if claims is None:
-        vector = embed(settings, [query], query=True)[0]
-        passages = retrieve(db, uid, doc_id, query, vector)
-        db.rollback()
-        claims = grounded(settings, data.question, history, passages)
-        verified = VerifiedAnswer.model_validate({"claims": claims})
-        operations.remember(store, settings, key, verified)
-    else:
-        operations.log.info("study_cache_hit")
+    claims = study_answer(
+        db, request.app.state.settings, request.app.state.redis, uid, doc_id,
+        documents, data.question, history, query=retrieval_query(data.question, history),
+    )
     if data.chat_id:
         chat = owned_chat(db, uid, data.chat_id, lock=True)
         recent(db, chat.id, data.previous_turn_id)

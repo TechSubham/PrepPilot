@@ -69,6 +69,18 @@ flowchart TD
 
 The FastAPI handler verifies the session and resolves the account and optional PDF before calling Gemini. Each question has a 1,200-character limit. A query embedding uses the same model and dimension with task type `RETRIEVAL_QUERY`.
 
+#### Answer cache
+
+With `REDIS_URL` set, the Study endpoints (including SSE) and the Assistant learning agent check for an exact answer before calling Gemini. A miss uses the normal query embedding for a second, semantic lookup. A semantic hit skips passage retrieval and Groq answer generation. Assistant routing still runs. Both paths keep the original citations and save the new question normally.
+
+The [cache](backend/app/study_cache.py) isolates each account, selected PDF or all-materials scope, sorted document IDs and digests, recent history, prompt and model versions. A new turn changes the history, so repeating a question within the same chat usually misses. To test reuse, start two fresh chats with the same sources. Try “What is a database index?” followed by “Explain database indexing”. Look for `study_cache_hit kind=semantic`, `study_cache_hit kind=exact` or `study_cache_miss` in backend logs.
+
+Only short English questions matching supported patterns qualify. The cache separates question types and uppercase acronyms and skips numbers, common negations, comparisons and queries expanded with prior context. Each bucket holds at most 16 signed vectors and references. The backend computes cosine similarity locally and checks the closest qualifying answer's signature, expiry and schema. Empty results and paraphrase hits never seed the index. Answers expire after `CACHE_TTL_SECONDS` (default 600). Buckets expire on the same interval measured from their first insertion. Redis holds embeddings and excerpts, so keep it private.
+
+`SEMANTIC_CACHE_THRESHOLD` defaults to 0.95. Similar wording can hide differences in meaning. Test representative paraphrases and similar questions with different answers before tuning it. Set `SEMANTIC_CACHE_ENABLED=false` to disable approximate reuse. Cache errors fall back to normal retrieval. The independent request limiter still requires Redis when configured.
+
+#### Retrieval on a miss
+
 Two searches run over the permitted documents. Both constrain the account, selected file if any, embedding model, dimension and availability of page metadata.
 
 | Search | How it works | What it helps with |
